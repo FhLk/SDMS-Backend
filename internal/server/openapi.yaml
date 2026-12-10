@@ -246,7 +246,10 @@ paths:
               type: object
               required: [values, revision]
               properties:
-                values: {type: object, additionalProperties: true}
+                values:
+                  type: object
+                  additionalProperties: true
+                  description: Same field values and validation as submissions, with required fields allowed to be absent. Link fields accept HTTP/HTTPS URL strings up to 2048 characters and do not upload files.
                 revision: {type: integer, format: int64, minimum: 0}
       responses:
         '200':
@@ -751,7 +754,7 @@ paths:
     get:
       tags: [Portfolio]
       summary: Download all permitted portfolio files as ZIP
-      description: Streams attached files from the current user's real submissions. year, semester and division filters combine; omitted filters include all periods and divisions. Files are organized under year/division/topic folders. Draft files are excluded. No matching files returns a valid empty ZIP.
+      description: Streams attached files from the current user's real submissions. year, semester and division filters combine; omitted filters include all periods and divisions. Files are organized under year/division/topic folders. Draft files and external link content are excluded. No matching files returns a valid empty ZIP.
       operationId: downloadMyFilesArchive
       parameters:
         - $ref: '#/components/parameters/PortfolioSemester'
@@ -1727,7 +1730,8 @@ components:
         position: {type: integer, format: int32}
         type:
           type: string
-          enum: [text, para, num, date, choice, file]
+          enum: [text, para, num, date, choice, file, link]
+          description: Link fields store one absolute HTTP/HTTPS URL string (up to 2048 characters) in values, without uploading a file. External sharing permissions are managed at the source.
         label: {type: string}
         required: {type: boolean}
         options:
@@ -1773,7 +1777,8 @@ components:
         position: {type: integer, format: int32}
         type:
           type: string
-          enum: [text, para, num, date, choice, file]
+          enum: [text, para, num, date, choice, file, link]
+          description: Link fields store one absolute HTTP/HTTPS URL string (up to 2048 characters), with no credentials, internal whitespace, control characters, or backslashes. Non-choice fields must not supply options.
         label: {type: string}
         required: {type: boolean, default: true}
         options:
@@ -1887,7 +1892,9 @@ components:
       properties:
         values:
           type: object
-          description: Object keyed by topic field UUID. File fields contain upload UUID values.
+          description: Object keyed by topic field UUID. File fields contain arrays of upload UUIDs. Link fields contain one absolute HTTP/HTTPS URL string up to 2048 characters; surrounding whitespace is trimmed. Credentials, internal whitespace, control characters, and backslashes are rejected. Query strings and fragments are preserved. Links are not fetched, uploaded, checked for availability, or included in file ZIP exports; sharing permissions must be set at the external source.
+          example:
+            0199d16f-4f09-7c20-8cc7-e8c3363ea1b6: https://drive.google.com/file/d/example/view?usp=sharing
           additionalProperties: true
     PendingTopic:
       type: object

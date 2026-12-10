@@ -39,6 +39,7 @@ const (
 	FieldDate   = "date"   // วันที่
 	FieldChoice = "choice" // ตัวเลือก
 	FieldFile   = "file"   // ไฟล์
+	FieldLink   = "link"   // ลิงก์ภายนอก
 )
 
 // สถานะไฟล์
@@ -127,7 +128,7 @@ type TopicField struct {
 	UUIDModel
 	TopicUUID uuid.UUID      `gorm:"type:uuid;not null;index"`
 	Position  int16          `gorm:"not null"`
-	Type      string         `gorm:"size:10;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','file')"`
+	Type      string         `gorm:"size:10;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','file','link')"`
 	Label     string         `gorm:"size:120;not null"`
 	Required  bool           `gorm:"not null;default:true"`
 	Options   datatypes.JSON `gorm:"type:jsonb;not null;default:'[]'"` // เฉพาะ choice: ["ม.1","ม.2"]

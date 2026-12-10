@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
@@ -19,6 +21,7 @@ import (
 const (
 	maximumTextLength = 500
 	maximumParaLength = 5000
+	maximumLinkLength = 2048
 	dateLayout        = "2006-01-02"
 )
 
@@ -117,6 +120,29 @@ func normalizeFieldValue(field model.TopicField, raw json.RawMessage, path strin
 		if utf8.RuneCountInString(value) > limit {
 			return nil, nil, fmt.Sprintf("value must not exceed %d characters", limit)
 		}
+		return marshalNormalized(value), nil, ""
+
+	case model.FieldLink:
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, nil, "value must be a URL string"
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil, nil, ""
+		}
+		if utf8.RuneCountInString(value) > maximumLinkLength {
+			return nil, nil, fmt.Sprintf("URL must not exceed %d characters", maximumLinkLength)
+		}
+		parsed, err := url.Parse(value)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+			parsed.Hostname() == "" || parsed.User != nil ||
+			strings.ContainsRune(value, '\\') || strings.ContainsAny(parsed.Host, "%\\") ||
+			strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+			return nil, nil, "value must be an absolute HTTP or HTTPS URL without credentials, spaces, or control characters"
+		}
+		// Preserve query parameters and fragments (including shared/signed links).
+		// External content is never fetched or copied into file storage.
 		return marshalNormalized(value), nil, ""
 
 	case model.FieldNum:

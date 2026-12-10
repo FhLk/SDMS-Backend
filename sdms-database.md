@@ -143,7 +143,7 @@ erDiagram
 | ปีการศึกษาปัจจุบันมีได้ปีเดียว | `uq_academic_years_current` | `23505` → 409 |
 | 1 คนเป็นหัวหน้าได้ฝ่ายเดียว | `idx_divisions_head_user_uuid` | `23505` → 409 |
 | ลบหัวข้อที่มีคำตอบแล้วไม่ได้ | `fk_submissions_topic` (RESTRICT) | `23503` → 409 |
-| ชนิดช่องต้องเป็น 1 ใน 6 ชนิด | `chk_topic_fields_type` | `23514` → 400 |
+| ชนิดช่องต้องเป็น 1 ใน 7 ชนิด | `chk_topic_fields_type` | `23514` → 400 |
 | ไฟล์ขนาด 1 ไบต์ ถึง 50 MB | `chk_files_size` | `23514` → 413 |
 | ชื่อผู้ใช้ตามรูปแบบ | `chk_accounts_username` | `23514` → 400 |
 
@@ -308,7 +308,7 @@ erDiagram
 | `uuid` | uuid | – | UUIDv7 | รหัสช่อง ใช้เป็น key ใน submissions.values |
 | `topic_uuid` | uuid | – | – | → topics.uuid |
 | `position` | smallint | – | – | ลำดับในฟอร์ม เริ่มที่ 1 |
-| `type` | varchar(10) | – | – | text · para · num · date · choice · file |
+| `type` | varchar(10) | – | – | text · para · num · date · choice · file · link |
 | `label` | varchar(120) | – | – | ชื่อช่อง เช่น จำนวนชั่วโมง |
 | `required` | boolean | – | `true` | ต้องกรอก |
 | `options` | jsonb | – | `'[]'` | ตัวเลือก (เฉพาะ choice) อย่างน้อย 2 ข้อ |
@@ -319,7 +319,8 @@ erDiagram
 
 - PK uuid
 - FK topic_uuid → topics ON DELETE CASCADE
-- CHECK type IN (6 ชนิด)
+- CHECK type IN (7 ชนิด)
+- `link` เก็บ URL เป็น JSON string ใน `submissions.values` หรือ `submission_drafts.values` โดยไม่มีแถวใน `files`/`draft_files` และไม่คัดลอกไฟล์เข้า R2 ฐานข้อมูลเดิมขยาย CHECK ด้วย `go run ./cmd/migrate -link-fields-only` (รันซ้ำได้และไม่แก้ข้อมูลคำตอบ)
 - INDEX topic_uuid
 
 **หมายเหตุ**
@@ -536,6 +537,7 @@ const (
 	FieldDate   = "date"   // วันที่
 	FieldChoice = "choice" // ตัวเลือก
 	FieldFile   = "file"   // ไฟล์
+	FieldLink   = "link"   // ลิงก์ภายนอก
 )
 
 // สถานะไฟล์
@@ -621,7 +623,7 @@ type TopicField struct {
 	ID        uint64         `gorm:"primaryKey"`
 	TopicID   uint64         `gorm:"not null;index"`
 	Position  int16          `gorm:"not null"`
-	Type      string         `gorm:"size:10;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','file')"`
+	Type      string         `gorm:"size:10;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','file','link')"`
 	Label     string         `gorm:"size:120;not null"`
 	Required  bool           `gorm:"not null;default:true"`
 	Options   datatypes.JSON `gorm:"type:jsonb;not null;default:'[]'"` // เฉพาะ choice: ["ม.1","ม.2"]

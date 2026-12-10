@@ -65,7 +65,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	due := local.Format("2006-01-02")
 	assignees := []uuid.UUID{teacher.UUID, other.UUID}
 	work, err := topics.Create(ctx, topic.CreateInput{DivisionUUID: division.UUID, CreatedByUUID: manager.UUID, Title: "งานลับ", DueDate: due, IsSecret: true, AssigneeUUIDs: &assignees,
-		Fields: []topic.FieldInput{{Position: 1, Type: model.FieldText, Label: "รายละเอียด", Required: true}, {Position: 2, Type: model.FieldFile, Label: "หลักฐาน", Required: true}}})
+		Fields: []topic.FieldInput{{Position: 1, Type: model.FieldText, Label: "รายละเอียด", Required: true}, {Position: 2, Type: model.FieldFile, Label: "หลักฐาน", Required: true}, {Position: 3, Type: model.FieldLink, Label: "ลิงก์หลักฐาน", Required: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,13 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	values[work.Fields[1].UUID.String()] = []string{file.UUID.String()}
+	link := "https://drive.google.com/file/d/secret-evidence/view?usp=sharing"
+	values[work.Fields[2].UUID.String()] = link
 	call("PUT", base+"/my-draft", token, map[string]any{"values": values, "revision": 1}, 200)
+	_, body = call("GET", base+"/my-draft", token, nil, 200)
+	if !bytes.Contains(body, []byte(link)) {
+		t.Fatalf("draft link missing: %s", body)
+	}
 	if err := db.Model(&file).Update("created_at", time.Now().Add(-48*time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +186,13 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	}
 	call("GET", "/api/files/"+file.UUID.String(), otherToken, nil, 404)
 	values[work.Fields[0].UUID.String()] = "งานของฉัน"
+	values[work.Fields[2].UUID.String()] = "javascript:alert(1)"
+	call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 400)
+	values[work.Fields[2].UUID.String()] = link
 	_, body = call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 200)
+	if !bytes.Contains(body, []byte(link)) {
+		t.Fatalf("submitted link missing: %s", body)
+	}
 	var submitted struct {
 		Data mySubmissionResponse `json:"data"`
 	}
@@ -200,7 +212,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	}
 	call("GET", "/api/files/"+file.UUID.String(), otherToken, nil, 403)
 	_, body = call("GET", base, otherToken, nil, 200)
-	if bytes.Contains(body, []byte("แก้ไขงาน")) {
+	if bytes.Contains(body, []byte("แก้ไขงาน")) || bytes.Contains(body, []byte(link)) {
 		t.Fatal("secret answer exposed")
 	}
 	_, body = call("GET", "/api/me/notifications", token, nil, 200)

@@ -219,7 +219,7 @@ func validateTopicFields(fields []FieldInput) error {
 		positions[field.Position] = struct{}{}
 
 		if !validFieldType(field.Type) {
-			return validationError(path+".type", "field type must be text, para, num, date, choice, or file")
+			return validationError(path+".type", "field type must be text, para, num, date, choice, file, or link")
 		}
 		if field.Label == "" {
 			return validationError(path+".label", "field label is required")
@@ -268,7 +268,7 @@ func validateChoiceOptions(path string, options []string) error {
 
 func validFieldType(value string) bool {
 	switch value {
-	case model.FieldText, model.FieldPara, model.FieldNum, model.FieldDate, model.FieldChoice, model.FieldFile:
+	case model.FieldText, model.FieldPara, model.FieldNum, model.FieldDate, model.FieldChoice, model.FieldFile, model.FieldLink:
 		return true
 	default:
 		return false

@@ -13,8 +13,12 @@ import (
 
 func main() {
 	personalOnly := flag.Bool("personal-only", false, "Add private drafts and notifications to an existing database")
+	linkFieldsOnly := flag.Bool("link-fields-only", false, "Enable external link fields in an existing database")
 	flag.Parse()
 	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
+	if *personalOnly && *linkFieldsOnly {
+		log.Fatal("choose only one of -personal-only or -link-fields-only")
+	}
 
 	cfg, err := config.LoadForMigration()
 	if err != nil {
@@ -41,6 +45,9 @@ func main() {
 	migrate := func() error { return migration.Up(db, time.Now()) }
 	if *personalOnly {
 		migrate = func() error { return migration.PersonalWorkspace(db) }
+	}
+	if *linkFieldsOnly {
+		migrate = func() error { return migration.LinkFields(db) }
 	}
 	if err := migrate(); err != nil {
 		log.Fatalf("initialize database failed: %v", err)

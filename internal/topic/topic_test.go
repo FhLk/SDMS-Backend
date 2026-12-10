@@ -22,6 +22,7 @@ func TestValidateCreateInputAcceptsAllFieldTypes(t *testing.T) {
 			{Type: model.FieldDate, Label: "วันที่"},
 			{Type: model.FieldChoice, Label: "ระดับชั้น", Options: []string{" ม.1 ", "ม.2"}},
 			{Type: model.FieldFile, Label: "หลักฐาน"},
+			{Type: model.FieldLink, Label: "ลิงก์หลักฐาน"},
 		},
 	})
 

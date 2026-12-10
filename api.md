@@ -281,6 +281,11 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
 | `date` | string `YYYY-MM-DD` | ต้องเป็นวันที่จริง |
 | `choice` | string | ต้องตรงกับค่าใน `options` |
 | `file` | array ของ file UUID | ไฟล์ต้องเป็น staged/attached ของผู้ส่ง หัวข้อ และ field เดียวกัน |
+| `link` | string ของ URL | HTTP/HTTPS แบบเต็ม ไม่เกิน 2,048 ตัวอักษร ห้ามมี credentials ช่องว่าง หรือ control characters |
+
+ช่อง `link` ใช้แนบ Google Drive, Google Docs, ลิงก์โฟลเดอร์ หรือแหล่งอื่นโดยไม่อัปโหลดไฟล์เข้า R2 ระบบบันทึกเฉพาะ URL ตัดช่องว่างหัวท้าย และคง query string/fragment ไว้ ไม่ดึงไฟล์ ไม่ตรวจว่าปลายทางเข้าถึงได้จริง และไม่สร้างรายการใน `files` สิทธิ์ดู URL ใช้สิทธิ์คำตอบเดิม แต่สิทธิ์เปิดไฟล์ต้องตั้งที่บริการต้นทางเอง ลิงก์ที่หมดอายุหรือถูกลบจะเปิดไม่ได้ และไฟล์จากลิงก์จะไม่ถูกรวมใน ZIP
+
+สร้างช่องใน `fields` ด้วย `{"position": 1, "type": "link", "label": "ลิงก์หลักฐาน Google Drive", "required": true}` จากนั้นส่ง URL เป็น string ใน `values` ของ UUID ช่องนั้น ใช้ได้ทั้ง `my-draft` และ `my-submission`; หากต้องการหลายลิงก์ให้สร้างหลายช่อง `link` ช่อง `file` ยังคงรับ UUID ของไฟล์อัปโหลดเท่านั้น หากฟอร์มมีทั้งสองชนิดและตั้ง `required: true` ทั้งคู่ ผู้ส่งต้องกรอกทั้งสองช่อง
 
 ตัวอย่าง:
 
@@ -293,7 +298,8 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
     "0199d16f-4f09-7c20-8cc7-e8c3363ea1b3": "ม.2",
     "0199d16f-4f09-7c20-8cc7-e8c3363ea1b4": [
       "0199d16f-4f09-7c20-8cc7-e8c3363ea1b5"
-    ]
+    ],
+    "0199d16f-4f09-7c20-8cc7-e8c3363ea1b6": "https://drive.google.com/file/d/example/view?usp=sharing"
   }
 }
 ```
@@ -1599,6 +1605,8 @@ Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จา
 
 ฐานข้อมูลเดิมเพิ่มตาราง `submission_drafts`, `draft_files`, `notifications` ด้วย `go run ./cmd/migrate -personal-only` ก่อนใช้ API รุ่นนี้ คำสั่งเพิ่มเฉพาะตารางใหม่โดยไม่เรียกชุดซ่อมข้อมูล legacy ฐานข้อมูลว่างใช้ `go run ./cmd/migrate` ตามปกติ runtime role ต้องมีสิทธิ์ CRUD บนตารางใหม่ การตอบข้อมูลส่วนตัวใหม่ใช้ `Cache-Control: private, no-store`
 
+สำหรับฐานข้อมูลเดิมที่มีตารางแล้ว ให้รัน `go run ./cmd/migrate -link-fields-only` ก่อนใช้งานช่อง `link` เพื่อขยาย CHECK ของ `topic_fields.type` คำสั่งนี้รันซ้ำได้และไม่แก้คำตอบหรือรายชื่อผู้ต้องส่ง ฐานข้อมูลว่างใช้ migration ปกติซึ่งรวมการเปลี่ยนแปลงนี้แล้ว
+
 ## Flow แนะนำสำหรับ frontend
 
 ### ร่าง → ส่งงานจริง
@@ -1633,6 +1641,13 @@ Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จา
 3. นำ `data.uuid` จาก upload response ใส่ใน array ของ field ชนิด `file`
 4. ส่ง `PUT /topics/{uuid}/my-submission`
 5. เมื่อแก้ submission ให้ส่ง UUID ของไฟล์ที่ต้องการคงไว้ทั้งหมด
+
+### ส่งคำตอบที่เป็นลิงก์
+
+1. เมื่อ `field.type === "link"` ให้แสดงช่อง URL และส่ง string ใน `values[field.uuid]` โดยข้ามขั้นตอนอัปโหลด
+2. บันทึกด้วย `PUT /topics/{uuid}/my-draft` หรือส่งด้วย `PUT /topics/{uuid}/my-submission` ตามเดิม
+3. หน้าอ่านคำตอบและตารางแสดง URL จาก `values` เป็นลิงก์เปิดแหล่งต้นทาง เช่น `<a target="_blank" rel="noopener noreferrer">` โดยใช้ text content และตรวจ HTTP/HTTPS ก่อนสร้างลิงก์
+4. แจ้งผู้ส่งให้แชร์ไฟล์แก่ผู้ตรวจงานที่ต้นทาง ระบบไม่เปลี่ยนสิทธิ์ Google Drive และไม่ทำสำเนาไฟล์
 
 ### อ่าน response จาก browser
 
