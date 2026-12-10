@@ -13,6 +13,18 @@ func CanManageUsers(profile auth.Profile) bool {
 	return isAuthenticated(profile) && profile.User.IsAdmin
 }
 
+// CanViewExecutiveReports grants school-wide reports only to executives,
+// including accounts that also have another role.
+func CanViewExecutiveReports(profile auth.Profile) bool {
+	return isAuthenticated(profile) && profile.User.IsExec
+}
+
+// CanViewPendingNames lets executives monitor outstanding work without
+// granting them the ability to edit a topic.
+func CanViewPendingNames(profile auth.Profile, topic model.Topic) bool {
+	return isAuthenticated(profile) && (profile.User.IsExec || CanEditTopic(profile, topic))
+}
+
 // CanManageTopic ตรวจว่าผู้ใช้สร้างหัวข้อของฝ่ายที่ระบุได้หรือไม่.
 // แอดมินสร้างได้ทุกฝ่าย ส่วนหัวหน้าฝ่ายสร้างได้เฉพาะฝ่ายที่ตนเป็นหัวหน้า.
 func CanManageTopic(profile auth.Profile, divisionUUID uuid.UUID) bool {

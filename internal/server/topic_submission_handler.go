@@ -61,7 +61,7 @@ func (h submissionHandler) listTopicTable(c fiber.Ctx) error {
 }
 
 // listPendingNames ใช้สำหรับคัดลอกรายชื่อคนที่ยังไม่ส่ง และ service จะตรวจ
-// สิทธิ์แก้หัวข้อก่อน query รายชื่อทุกครั้ง.
+// สิทธิ์ผู้บริหารหรือสิทธิ์แก้หัวข้อก่อน query รายชื่อทุกครั้ง.
 func (h submissionHandler) listPendingNames(c fiber.Ctx) error {
 	if h.service == nil {
 		return apperror.New(fiber.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Submission service unavailable")

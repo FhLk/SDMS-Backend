@@ -34,12 +34,33 @@ func (s *Service) Open(ctx context.Context, fileUUID uuid.UUID, profile auth.Pro
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var file model.File
 		result := tx.Clauses(clause.Locking{Strength: "SHARE"}).
-			Where("uuid = ? AND status = ?", fileUUID, model.FileAttached).
+			Where("uuid = ? AND status IN ?", fileUUID, []string{model.FileAttached, model.FileStaged}).
 			Limit(1).Find(&file)
 		if result.Error != nil {
 			return fmt.Errorf("find downloadable file: %w", result.Error)
 		}
-		if result.RowsAffected == 0 || file.SubmissionUUID == nil {
+		if result.RowsAffected == 0 {
+			return ErrFileNotFound
+		}
+		if file.Status == model.FileStaged {
+			if file.UploadedByUUID != profile.User.UUID {
+				return ErrFileNotFound
+			}
+			var count int64
+			if err := tx.Table("draft_files f").Joins("JOIN submission_drafts d ON d.uuid=f.draft_uuid").Joins("JOIN topic_assignees a ON a.topic_uuid=d.topic_uuid AND a.user_uuid=d.user_uuid").Where("f.file_uuid=? AND d.user_uuid=?", file.UUID, profile.User.UUID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return ErrFileNotFound
+			}
+			content, err := s.store.Open(ctx, file.ObjectKey)
+			if err != nil {
+				return err
+			}
+			opened = OpenedFile{File: file, Content: content}
+			return nil
+		}
+		if file.SubmissionUUID == nil {
 			return ErrFileNotFound
 		}
 

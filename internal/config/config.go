@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	// Keep standalone binaries usable on Windows and minimal images even when
+	// Go's zoneinfo.zip or the system IANA timezone database is unavailable.
+	_ "time/tzdata"
 
 	"github.com/joho/godotenv"
 )

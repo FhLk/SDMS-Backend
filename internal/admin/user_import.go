@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -101,6 +103,7 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 			return &ImportValidationError{Rows: conflicts}
 		}
 
+		importedUUIDs := make([]uuid.UUID, 0, len(validatedRows))
 		for _, row := range validatedRows {
 			user := model.User{
 				Username:     row.Input.Username,
@@ -117,8 +120,9 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 				}
 				return fmt.Errorf("create imported user at row %d: %w", row.Number, err)
 			}
+			importedUUIDs = append(importedUUIDs, user.UUID)
 		}
-		return nil
+		return audit.Record(tx, "users.imported", "user", uuid.Nil, map[string]any{"imported": len(validatedRows), "user_uuids": importedUUIDs})
 	})
 	if err != nil {
 		return ImportResult{}, err

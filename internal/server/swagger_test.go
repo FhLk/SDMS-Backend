@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestSwaggerDocumentation(t *testing.T) {
@@ -50,14 +52,18 @@ func TestSwaggerDocumentation(t *testing.T) {
 			t.Fatalf("read OpenAPI document: %v", err)
 		}
 		document := string(body)
+		var parsed map[string]any
+		if err := yaml.Unmarshal(body, &parsed); err != nil {
+			t.Fatalf("invalid OpenAPI YAML: %v", err)
+		}
 		if !strings.Contains(response.Header.Get("Content-Type"), "application/yaml") {
 			t.Fatalf("content type = %q, want application/yaml", response.Header.Get("Content-Type"))
 		}
 		if !strings.Contains(document, "openapi: 3.0.3") {
 			t.Fatalf("OpenAPI version is missing")
 		}
-		if got := strings.Count(document, "operationId:"); got != 38 {
-			t.Fatalf("operation count = %d, want 38", got)
+		if got := strings.Count(document, "operationId:"); got != 53 {
+			t.Fatalf("operation count = %d, want 53", got)
 		}
 	})
 }

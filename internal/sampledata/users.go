@@ -257,6 +257,7 @@ func repairEmptyOpenTopics(db *gorm.DB) (int, int, error) {
 		Joins("CROSS JOIN accounts AS u").
 		Where("t.is_open = ?", true).
 		Where("u.deactivated_at IS NULL").
+		Where("u.is_admin = ?", false).
 		Where("NOT EXISTS (SELECT 1 FROM topic_assignees AS existing WHERE existing.topic_uuid = t.uuid)").
 		Where("NOT EXISTS (SELECT 1 FROM submissions AS submitted WHERE submitted.topic_uuid = t.uuid)").
 		Order("t.uuid, u.uuid").

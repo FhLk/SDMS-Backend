@@ -36,6 +36,23 @@ func TestCanManageUsers(t *testing.T) {
 	}
 }
 
+func TestExecutiveReadPermissionsDoNotGrantEditing(t *testing.T) {
+	profile := profileWithRoles(false, true)
+	topic := model.Topic{UUIDModel: model.UUIDModel{UUID: uuid.New()}, DivisionUUID: testDivisionUUID, IsSecret: true}
+	if !CanViewExecutiveReports(profile) || !CanViewPendingNames(profile, topic) {
+		t.Fatal("executive cannot monitor reports or pending names")
+	}
+	if CanEditTopic(profile, topic) || CanManageUsers(profile) {
+		t.Fatal("executive gained administrative/edit permissions")
+	}
+	if CanViewExecutiveReports(profileWithRoles(true, false)) || CanViewExecutiveReports(auth.Profile{}) {
+		t.Fatal("non-executive granted report access")
+	}
+	if CanViewPendingNames(authenticatedProfile(), topic) {
+		t.Fatal("teacher granted all pending names")
+	}
+}
+
 func TestCanManageTopic(t *testing.T) {
 	tests := []struct {
 		name    string

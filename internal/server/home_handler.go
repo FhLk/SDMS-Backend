@@ -68,6 +68,7 @@ type homeDivisionSummaryResponse struct {
 }
 
 type homePersonalResponse struct {
+	NearDueCount      int64                          `json:"near_due_count"`
 	Counts            homeCountsResponse             `json:"counts"`
 	PendingTopics     []homePendingTopicResponse     `json:"pending_topics"`
 	RecentSubmissions []homeRecentSubmissionResponse `json:"recent_submissions"`
@@ -75,7 +76,9 @@ type homePersonalResponse struct {
 }
 
 type homeOverviewResponse struct {
-	School    homeCountsResponse            `json:"school"`
+	Scope     string                        `json:"scope"`
+	Total     homeCountsResponse            `json:"total"`
+	School    *homeCountsResponse           `json:"school"`
 	Divisions []homeDivisionSummaryResponse `json:"divisions"`
 }
 
@@ -102,6 +105,7 @@ func (h homeHandler) get(c fiber.Ctx) error {
 	if err != nil {
 		return mapHomeError(err)
 	}
+	c.Set(fiber.HeaderCacheControl, "private, no-store")
 	return ResponseSuccess(c, newHomeResponse(dashboard))
 }
 
@@ -141,8 +145,13 @@ func newHomeResponse(dashboard home.Dashboard) homeResponse {
 	response := homeResponse{My: newHomePersonalResponse(dashboard.Personal)}
 	if dashboard.Overview != nil {
 		response.Overview = &homeOverviewResponse{
-			School:    newHomeCountsResponse(dashboard.Overview.School),
+			Scope:     dashboard.Overview.Scope,
+			Total:     newHomeCountsResponse(dashboard.Overview.School),
 			Divisions: newHomeDivisionSummaryResponses(dashboard.Overview.Divisions),
+		}
+		if dashboard.Overview.Scope != "division" {
+			school := newHomeCountsResponse(dashboard.Overview.School)
+			response.Overview.School = &school
 		}
 	}
 	return response
@@ -178,6 +187,7 @@ func newHomePersonalResponse(personal home.Personal) homePersonalResponse {
 		})
 	}
 	return homePersonalResponse{
+		NearDueCount:      personal.NearDueCount,
 		Counts:            newHomeCountsResponse(personal.Counts),
 		PendingTopics:     pending,
 		RecentSubmissions: recent,

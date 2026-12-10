@@ -2,10 +2,18 @@ openapi: 3.0.3
 info:
   title: SDMS API
   version: 1.0.0
+  x-last-updated: '2026-12-10'
   description: |
     API contract for the School Document Management System.
+    Documents 53 application operations; /api/docs and /api/openapi.yaml are public documentation routes outside this count.
     Every JSON success response has `status`, optional `data`, and `message`.
     Every JSON error response has `status` and `message`.
+    Sign in on this origin with POST /api/auth/login to receive the HttpOnly session cookie.
+    Every operation requires an active session unless its security is explicitly empty.
+    is_admin grants system administration. is_exec grants school-wide reporting.
+    Division monitoring requires the head of that division or is_exec; an admin-only account has no reporting grant.
+    Drafts, notifications and portfolio data use the identity from the session.
+    Deadlines are Gregorian calendar dates interpreted in Asia/Bangkok; academic years use the Buddhist year.
 servers:
   - url: /
     description: Current server
@@ -23,6 +31,10 @@ tags:
   - name: Search
   - name: Admin Users
   - name: Admin Organization
+  - name: Admin Insights
+  - name: Executive Reports
+  - name: Division Monitoring
+  - name: Personal Workspace
 
 paths:
   /api/health:
@@ -95,6 +107,172 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/CurrentUser'
+        default:
+          $ref: '#/components/responses/Error'
+
+    patch:
+      tags: [Personal Workspace]
+      summary: Update your own name
+      description: Only prefix, first_name and last_name are accepted. Username, roles and account status are managed by administrators. Returns the current-user object. Private, no-store.
+      operationId: updateMyProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                prefix: {type: string, maxLength: 30}
+                first_name: {type: string, minLength: 1, maxLength: 120}
+                last_name: {type: string, maxLength: 120}
+      responses:
+        '200':
+          description: Updated current-user profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/CurrentUser'}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/me/password:
+    post:
+      tags: [Personal Workspace]
+      summary: Change your password and sign out every session
+      description: Verifies current_password. new_password must differ, be nonblank, and contain 8-72 UTF-8 bytes. Password change, session revocation and audit insertion are atomic. Clears the current cookie; log in again after success. Wrong current password returns 400 without revoking sessions.
+      operationId: changeMyPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string, format: password, maxLength: 72}
+                new_password: {type: string, format: password, maxLength: 72}
+      responses:
+        '200':
+          $ref: '#/components/responses/SuccessNoData'
+        '400':
+          description: Invalid body, password length, reused password, or incorrect current password. Existing sessions remain valid.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {status: 400, message: Current password is incorrect}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/me/notifications:
+    get:
+      tags: [Personal Workspace]
+      summary: Read your private in-app notifications
+      description: Synchronizes assigned-work and reminder notifications on each inbox read; no background scheduler is needed. Reminders cover today through 7 days ahead and overdue work, using Asia/Bangkok dates. Event keys prevent duplicates. Deadline changes are recorded in the topic-update transaction. Only current assignments are visible; submitted work and obsolete deadlines stop showing reminders. Ordered by UUID descending. Private, no-store.
+      operationId: listMyNotifications
+      parameters:
+        - $ref: '#/components/parameters/DivisionLimit'
+        - $ref: '#/components/parameters/DivisionBefore'
+        - name: unread_only
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Notification page and total unread count independent of pagination
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items, unread_count, next_cursor]
+                        properties:
+                          items:
+                            type: array
+                            items: {$ref: '#/components/schemas/PersonalNotification'}
+                          unread_count: {type: integer, format: int64}
+                          next_cursor: {type: string, format: uuid, nullable: true}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/me/notifications/{uuid}/read:
+    post:
+      tags: [Personal Workspace]
+      summary: Mark one of your notifications as read
+      description: Idempotent; another user's UUID returns 404.
+      operationId: readMyNotification
+      parameters:
+        - $ref: '#/components/parameters/NotificationUUID'
+      responses:
+        '200':
+          $ref: '#/components/responses/SuccessNoData'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/topics/{uuid}/my-draft:
+    get:
+      tags: [Personal Workspace]
+      summary: Load your private working copy
+      description: Requires an assignment. Returns data.draft null when absent. A closed topic's saved draft remains readable. No other user, including a topic manager, can read your draft through this endpoint.
+      operationId: getMyDraft
+      parameters:
+        - $ref: '#/components/parameters/TopicUUID'
+      responses:
+        '200':
+          $ref: '#/components/responses/DraftResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Personal Workspace]
+      summary: Save an incomplete private working copy
+      description: Requires an open topic and assignment. Replaces all draft values. Required fields may be omitted; supplied values and files must be valid. Use revision 0 for a new draft or the revision from the latest read; stale revisions return 409. Maximum body size 1 MiB. Drafts never count as submissions. Staged files referenced by a draft are reserved against expiry and can only be downloaded by the owner. Successful real submission clears the draft atomically.
+      operationId: saveMyDraft
+      parameters:
+        - $ref: '#/components/parameters/TopicUUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values, revision]
+              properties:
+                values: {type: object, additionalProperties: true}
+                revision: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200':
+          $ref: '#/components/responses/DraftResponse'
+        '409':
+          description: The revision is stale, or the topic is closed. Reload the draft and topic before deciding how to continue.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              examples:
+                staleRevision:
+                  value: {status: 409, message: Reload the latest draft before saving}
+                closedTopic:
+                  value: {status: 409, message: Topic is closed}
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags: [Personal Workspace]
+      summary: Discard your working copy
+      description: Requires an assignment and also works for a closed topic. Does not delete a real submission. Releases reserved staged files for normal upload expiry. Removing an assignment also deletes its draft and reservations.
+      operationId: deleteMyDraft
+      parameters:
+        - $ref: '#/components/parameters/TopicUUID'
+      responses:
+        '200':
+          $ref: '#/components/responses/SuccessNoData'
         default:
           $ref: '#/components/responses/Error'
 
@@ -328,6 +506,7 @@ paths:
     post:
       tags: [Files]
       summary: Stage a file for a submission
+      description: Requires an open topic, a file field and the current user's assignment. Maximum 50 MiB per file. Unreserved staged files expire after the configured TTL (default 24 hours); a file reserved by a draft is retained until released or submitted.
       operationId: uploadFile
       requestBody:
         required: true
@@ -367,6 +546,7 @@ paths:
     delete:
       tags: [Files]
       summary: Delete the current user's staged upload
+      description: Only the owner may delete. Attached files and files reserved in a draft return 409; remove them through submission or draft editing first. Success has no data property.
       operationId: deleteUpload
       responses:
         '200':
@@ -380,6 +560,7 @@ paths:
     get:
       tags: [Files]
       summary: Download a permitted file
+      description: Attached files follow topic-answer permissions. A staged file reserved by a draft is available only to its owner while the assignment still exists; all other staged or trashed files return 404. Private, no-store; nosniff. PDF, raster images and video may preview inline, while SVG and other types download. Use download=true to force an attachment. JSON errors keep the normal error envelope.
       operationId: downloadFile
       parameters:
         - name: download
@@ -475,6 +656,7 @@ paths:
     get:
       tags: [Submissions]
       summary: List assignees who have not submitted
+      description: Available to executives and users permitted to edit the topic. Executive access does not grant topic editing rights.
       operationId: listTopicPendingNames
       responses:
         '200':
@@ -539,8 +721,11 @@ paths:
     get:
       tags: [Portfolio]
       summary: List the current user's submission portfolio
+      description: Includes submitted work from open and closed topics, grouped by year. Optional year, semester, division and q filters combine. Drafts are excluded. A division code with no matching work returns an empty portfolio. Identity comes from the session.
       operationId: listMySubmissions
       parameters:
+        - $ref: '#/components/parameters/PortfolioSemester'
+        - $ref: '#/components/parameters/PortfolioDivision'
         - $ref: '#/components/parameters/YearQuery'
         - name: q
           in: query
@@ -566,8 +751,11 @@ paths:
     get:
       tags: [Portfolio]
       summary: Download all permitted portfolio files as ZIP
+      description: Streams attached files from the current user's real submissions. year, semester and division filters combine; omitted filters include all periods and divisions. Files are organized under year/division/topic folders. Draft files are excluded. No matching files returns a valid empty ZIP.
       operationId: downloadMyFilesArchive
       parameters:
+        - $ref: '#/components/parameters/PortfolioSemester'
+        - $ref: '#/components/parameters/PortfolioDivision'
         - $ref: '#/components/parameters/YearQuery'
       responses:
         '200':
@@ -737,6 +925,7 @@ paths:
     patch:
       tags: [Admin Users]
       summary: Update a user
+      description: Deactivating or demoting the last active administrator returns 409 with message Cannot deactivate or remove the role of the last active administrator. Successful mutations are recorded in the audit log without credentials.
       operationId: updateAdminUser
       requestBody:
         required: true
@@ -907,6 +1096,228 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/admin/overview:
+    get:
+      tags: [Admin Insights]
+      summary: Get operational system counts (admin only)
+      description: Counts all users and topics. Storage counts staged and attached files, excluding trashed files; bytes are tracked file sizes, not provider billing or bucket usage. Confidential content is not returned.
+      operationId: getAdminOverview
+      responses:
+        '200':
+          description: Operational overview
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AdminOverview'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/admin/audit-logs:
+    get:
+      tags: [Admin Insights]
+      summary: List administrative change history (admin only)
+      description: Append-only history of committed user, organization and topic mutations. Newest UUIDv7 first. The cursor is exclusive; pass next_cursor as before on the next request. System or CLI operations have a null actor_uuid and actor_name of system. Topic metadata contains changed property names, not confidential content. No historical events are backfilled.
+      operationId: listAdminAuditLogs
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: before
+          in: query
+          schema: {type: string, format: uuid}
+        - name: actor_uuid
+          in: query
+          schema: {type: string, format: uuid}
+        - name: target_uuid
+          in: query
+          schema: {type: string, format: uuid}
+        - name: action
+          in: query
+          schema: {type: string, maxLength: 64, example: user.updated}
+      responses:
+        '200':
+          description: A page of audit entries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AuditPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/executive/reports:
+    get:
+      tags: [Executive Reports]
+      summary: Get historical school-wide submission statistics (executive only)
+      description: Includes open and closed topics. Uses the current academic year if year is omitted; omit semester for a full-year report. Compares a year with the previous year, or a semester with the previous semester. Trend contains four consecutive semesters ending in the selected semester (semester 2 for full-year reports). Counts use saved topic assignees, including inactive accounts. All values reflect the current data snapshot, not reconstructed historical snapshots.
+      operationId: getExecutiveReport
+      parameters:
+        - $ref: '#/components/parameters/ExecutiveYear'
+        - $ref: '#/components/parameters/ExecutiveSemester'
+      responses:
+        '200':
+          description: Historical report with private no-store caching policy
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExecutiveReport'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/executive/reports/export:
+    get:
+      tags: [Executive Reports]
+      summary: Download an executive report as Excel or Thai PDF
+      description: Executive role required. Uses the same year, semester, metrics and comparison rules as the JSON report. Returns a private no-store attachment. Excel has summary, division comparison and trend sheets; PDF includes summaries, comparisons and trend bars.
+      operationId: exportExecutiveReport
+      parameters:
+        - $ref: '#/components/parameters/ExecutiveYear'
+        - $ref: '#/components/parameters/ExecutiveSemester'
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, enum: [xlsx, pdf]}
+      responses:
+        '200':
+          description: Binary report attachment
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/divisions/{code}/dashboard:
+    get:
+      tags: [Division Monitoring]
+      summary: Monitor outstanding work in an authorized division
+      description: Division head for this division or executive required. Open topics only. Uses the current academic year when omitted; omit semester for both. Counts include all saved assignees, including inactive accounts, and are unaffected by page/status filters. Near-due counts are a subset of pending counts. Dates use Asia/Bangkok. Topics contain outstanding work only, ordered by UUID descending. Responses are private, no-store.
+      operationId: getDivisionDashboard
+      parameters:
+        - $ref: '#/components/parameters/DivisionCode'
+        - $ref: '#/components/parameters/ExecutiveYear'
+        - $ref: '#/components/parameters/ExecutiveSemester'
+        - $ref: '#/components/parameters/DivisionLimit'
+        - $ref: '#/components/parameters/DivisionBefore'
+        - name: near_due_days
+          in: query
+          description: Near due includes today through this many calendar days ahead
+          schema: {type: integer, minimum: 1, maximum: 30, default: 7}
+        - name: status
+          in: query
+          description: all is every outstanding topic; pending is beyond the near-due window
+          schema: {type: string, enum: [all, near_due, overdue, pending], default: all}
+      responses:
+        '200':
+          description: Scoped counts and a page of topics
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/DivisionDashboard'}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/divisions/{code}/audit-logs:
+    get:
+      tags: [Division Monitoring]
+      summary: Read topic change history within an authorized division
+      description: Division head for this division or executive required. Only topic events are returned. New events retain a division UUID even after topic deletion. Legacy events without a saved division are visible only when a surviving topic proves ownership. No titles, answers, passwords or form labels are recorded. Private, no-store.
+      operationId: getDivisionAuditLogs
+      parameters:
+        - $ref: '#/components/parameters/DivisionCode'
+        - $ref: '#/components/parameters/DivisionLimit'
+        - $ref: '#/components/parameters/DivisionBefore'
+        - name: topic_uuid
+          in: query
+          schema: {type: string, format: uuid}
+        - name: action
+          in: query
+          schema: {type: string, enum: [topic.created, topic.updated, topic.closed, topic.reopened, topic.deleted]}
+      responses:
+        '200':
+          description: Topic events ordered by UUID descending
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/AuditPage'}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/divisions/{code}/reports:
+    get:
+      tags: [Division Monitoring]
+      summary: Get historical reports for one authorized division
+      description: Division head for this division or executive required. Includes open and closed topics, previous-period comparison and four-semester trends, using the same metric definitions as executive reports. Scope is applied in SQL; no other division or school totals are returned. Private, no-store.
+      operationId: getDivisionReport
+      parameters:
+        - $ref: '#/components/parameters/DivisionCode'
+        - $ref: '#/components/parameters/ExecutiveYear'
+        - $ref: '#/components/parameters/ExecutiveSemester'
+      responses:
+        '200':
+          description: Division report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/DivisionReport'}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/divisions/{code}/reports/export:
+    get:
+      tags: [Division Monitoring]
+      summary: Download an authorized division report as Excel or Thai PDF
+      description: Same scope and period rules as division JSON reports. Private, no-store attachment containing only the selected division.
+      operationId: exportDivisionReport
+      parameters:
+        - $ref: '#/components/parameters/DivisionCode'
+        - $ref: '#/components/parameters/ExecutiveYear'
+        - $ref: '#/components/parameters/ExecutiveSemester'
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, enum: [xlsx, pdf]}
+      responses:
+        '200':
+          description: Binary report attachment
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        default:
+          $ref: '#/components/responses/Error'
+
 components:
   securitySchemes:
     cookieAuth:
@@ -915,6 +1326,39 @@ components:
       name: sdms_session
 
   parameters:
+    NotificationUUID:
+      name: uuid
+      in: path
+      required: true
+      description: UUID of a notification owned by the signed-in user
+      schema: {type: string, format: uuid}
+    PortfolioSemester:
+      name: semester
+      in: query
+      schema: {type: integer, enum: [1, 2]}
+    PortfolioDivision:
+      name: division
+      in: query
+      schema: {type: string, maxLength: 8}
+    DivisionLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    DivisionBefore:
+      name: before
+      in: query
+      description: Non-zero UUID from the preceding page's next_cursor
+      schema: {type: string, format: uuid}
+    ExecutiveYear:
+      name: year
+      in: query
+      description: Buddhist academic year; defaults to the configured current year
+      schema: {type: integer, minimum: 2400, maximum: 3000}
+    ExecutiveSemester:
+      name: semester
+      in: query
+      description: Omit to include both semesters
+      schema: {type: integer, enum: [1, 2]}
     TopicUUID:
       name: uuid
       in: path
@@ -947,6 +1391,24 @@ components:
       schema: {type: integer, format: int32}
 
   responses:
+    DraftResponse:
+      description: Private working copy; null when none is saved
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessResponse'
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [draft]
+                    properties:
+                      draft:
+                        nullable: true
+                        allOf:
+                          - $ref: '#/components/schemas/SubmissionDraft'
     SuccessNoData:
       description: Successful operation without a data payload
       content:
@@ -961,6 +1423,204 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
 
   schemas:
+    SubmissionDraft:
+      type: object
+      required: [uuid, values, revision, updated_at]
+      properties:
+        uuid: {type: string, format: uuid}
+        values: {type: object, additionalProperties: true}
+        revision: {type: integer, format: int64, minimum: 1}
+        updated_at: {type: string, format: date-time}
+    PersonalNotification:
+      type: object
+      required: [uuid, topic_uuid, title, kind, due_date, read_at, created_at]
+      properties:
+        uuid: {type: string, format: uuid}
+        topic_uuid: {type: string, format: uuid}
+        title: {type: string}
+        kind: {type: string, enum: [assigned, deadline_changed, due_soon, overdue]}
+        due_date: {type: string, format: date}
+        read_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+    DivisionReport:
+      allOf:
+        - $ref: '#/components/schemas/ExecutiveComparison'
+        - type: object
+          required: [division, period, previous_period, generated_at, trend]
+          properties:
+            division: {$ref: '#/components/schemas/Division'}
+            period: {$ref: '#/components/schemas/ExecutivePeriod'}
+            previous_period: {$ref: '#/components/schemas/ExecutivePeriod'}
+            generated_at: {type: string, format: date-time}
+            trend:
+              type: array
+              minItems: 4
+              maxItems: 4
+              items:
+                type: object
+                required: [year, semester, metrics]
+                properties:
+                  year: {type: integer}
+                  semester: {type: integer, enum: [1, 2]}
+                  metrics: {$ref: '#/components/schemas/ExecutiveMetrics'}
+    DivisionDashboard:
+      type: object
+      required: [division, period, generated_at, near_due_days, counts, topics, next_cursor]
+      properties:
+        division: {$ref: '#/components/schemas/Division'}
+        period: {$ref: '#/components/schemas/ExecutivePeriod'}
+        generated_at: {type: string, format: date-time}
+        near_due_days: {type: integer}
+        counts:
+          type: object
+          required: [open_topic_count, required_count, submitted_count, pending_count, near_due_count, overdue_count]
+          properties:
+            open_topic_count: {type: integer, format: int64}
+            required_count: {type: integer, format: int64}
+            submitted_count: {type: integer, format: int64}
+            pending_count: {type: integer, format: int64}
+            near_due_count: {type: integer, format: int64}
+            overdue_count: {type: integer, format: int64}
+        topics:
+          type: array
+          items:
+            type: object
+            required: [uuid, title, due_date, is_secret, required_count, submitted_count, outstanding_count, status]
+            properties:
+              uuid: {type: string, format: uuid}
+              title: {type: string}
+              due_date: {type: string, format: date}
+              is_secret: {type: boolean}
+              required_count: {type: integer, format: int64}
+              submitted_count: {type: integer, format: int64}
+              outstanding_count: {type: integer, format: int64}
+              status: {type: string, enum: [near_due, overdue, pending]}
+        next_cursor: {type: string, format: uuid, nullable: true}
+    ExecutivePeriod:
+      type: object
+      required: [year, semester]
+      properties:
+        year: {type: integer}
+        semester: {type: integer, enum: [1, 2], nullable: true}
+    ExecutiveMetrics:
+      type: object
+      required: [topic_count, required_count, submitted_count, on_time_count, late_count, pending_count, overdue_count, submission_rate, on_time_rate]
+      description: Submitted includes on-time and late submissions. Pending and overdue partition unsubmitted assignments, based on today's date in Asia/Bangkok. Both rates use required_count as the denominator and are percentages rounded to two decimals; null means there are no assignments.
+      properties:
+        topic_count: {type: integer, format: int64}
+        required_count: {type: integer, format: int64}
+        submitted_count: {type: integer, format: int64}
+        on_time_count: {type: integer, format: int64}
+        late_count: {type: integer, format: int64}
+        pending_count: {type: integer, format: int64}
+        overdue_count: {type: integer, format: int64}
+        submission_rate: {type: number, minimum: 0, maximum: 100, nullable: true}
+        on_time_rate: {type: number, minimum: 0, maximum: 100, nullable: true}
+    ExecutiveComparison:
+      type: object
+      required: [current, previous, submission_rate_change]
+      properties:
+        current:
+          $ref: '#/components/schemas/ExecutiveMetrics'
+        previous:
+          $ref: '#/components/schemas/ExecutiveMetrics'
+        submission_rate_change:
+          type: number
+          nullable: true
+          description: Current minus previous submission rate in percentage points; null if either has no assignments
+    ExecutiveDivisionComparison:
+      allOf:
+        - $ref: '#/components/schemas/ExecutiveComparison'
+        - type: object
+          required: [division]
+          properties:
+            division:
+              $ref: '#/components/schemas/Division'
+    ExecutiveTrendPeriod:
+      type: object
+      required: [year, semester, school, divisions]
+      properties:
+        year: {type: integer}
+        semester: {type: integer, enum: [1, 2]}
+        school:
+          $ref: '#/components/schemas/ExecutiveMetrics'
+        divisions:
+          type: array
+          items:
+            type: object
+            required: [division, metrics]
+            properties:
+              division:
+                $ref: '#/components/schemas/Division'
+              metrics:
+                $ref: '#/components/schemas/ExecutiveMetrics'
+    ExecutiveReport:
+      type: object
+      required: [period, previous_period, generated_at, school, divisions, trend]
+      properties:
+        period:
+          $ref: '#/components/schemas/ExecutivePeriod'
+        previous_period:
+          $ref: '#/components/schemas/ExecutivePeriod'
+        generated_at: {type: string, format: date-time}
+        school:
+          $ref: '#/components/schemas/ExecutiveComparison'
+        divisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExecutiveDivisionComparison'
+        trend:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ExecutiveTrendPeriod'
+    AdminOverview:
+      type: object
+      required: [users, topics, storage]
+      properties:
+        users:
+          type: object
+          required: [total, active, inactive, active_admins]
+          properties:
+            total: {type: integer, format: int64}
+            active: {type: integer, format: int64}
+            inactive: {type: integer, format: int64}
+            active_admins: {type: integer, format: int64}
+        topics:
+          type: object
+          required: [total, open, closed]
+          properties:
+            total: {type: integer, format: int64}
+            open: {type: integer, format: int64}
+            closed: {type: integer, format: int64}
+        storage:
+          type: object
+          required: [files, bytes]
+          properties:
+            files: {type: integer, format: int64}
+            bytes: {type: integer, format: int64}
+    AuditLog:
+      type: object
+      required: [uuid, actor_uuid, actor_name, action, resource, target_uuid, metadata, created_at]
+      properties:
+        uuid: {type: string, format: uuid}
+        actor_uuid: {type: string, format: uuid, nullable: true}
+        actor_name: {type: string}
+        action: {type: string, example: user.updated}
+        resource: {type: string, enum: [user, division, academic_year, topic]}
+        target_uuid: {type: string, format: uuid, nullable: true}
+        metadata: {type: object, additionalProperties: true}
+        created_at: {type: string, format: date-time}
+    AuditPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLog'
+        next_cursor: {type: string, format: uuid, nullable: true}
     SuccessResponse:
       type: object
       required: [status, message]
@@ -1049,7 +1709,7 @@ components:
           items: {$ref: '#/components/schemas/Division'}
         is_topic_assignee_eligible:
           type: boolean
-          description: Always true for active accounts, including executives and division heads.
+          description: True for active non-admin accounts, including executives and division heads. False for administrators, even when also executives.
     AcademicYear:
       type: object
       required: [uuid, year, is_current, current_semester]
@@ -1133,7 +1793,7 @@ components:
         assignee_uuids:
           type: array
           nullable: true
-          description: Exact users required to submit. Omit or use null to assign all eligible division members.
+          description: Exact active non-admin accounts required to submit. Omit or use null to assign all active non-admin accounts.
           items: {type: string, format: uuid}
     UpdateTopicRequest:
       type: object
@@ -1146,7 +1806,7 @@ components:
           items: {$ref: '#/components/schemas/TopicFieldInput'}
         assignee_uuids:
           type: array
-          description: Full replacement list of users required to submit.
+          description: Full replacement list of users required to submit. Newly assigned users must be active non-admin accounts.
           items: {type: string, format: uuid}
     TopicListItem:
       type: object
@@ -1280,6 +1940,7 @@ components:
 
     Counts:
       type: object
+      required: [topic_count, required_count, submitted_count, pending_count, overdue_count]
       properties:
         topic_count: {type: integer, format: int64}
         required_count: {type: integer, format: int64}
@@ -1288,12 +1949,17 @@ components:
         overdue_count: {type: integer, format: int64}
     Home:
       type: object
-      description: Dashboard aggregates. `overview` is null when the user has no overview permission.
+      description: Personal metrics count open assigned topics. near_due_count is part of pending_count, covering today through 7 days ahead. overview is null for teachers and admin-only accounts. For heads, overview.scope is division, total and divisions contain authorized divisions only, and school is null. For executives, overview.scope is school and school contains all-division totals.
       required: [my, overview]
       properties:
         my:
           type: object
+          required: [near_due_count, counts, pending_topics, recent_submissions, divisions]
           properties:
+            near_due_count:
+              type: integer
+              format: int64
+              description: Unsubmitted open assignments due today through 7 calendar days ahead, using Asia/Bangkok
             counts: {$ref: '#/components/schemas/Counts'}
             pending_topics:
               type: array
@@ -1307,8 +1973,15 @@ components:
         overview:
           type: object
           nullable: true
+          required: [scope, total, school, divisions]
           properties:
-            school: {$ref: '#/components/schemas/Counts'}
+            scope: {type: string, enum: [school, division]}
+            total: {$ref: '#/components/schemas/Counts'}
+            school:
+              description: School totals for executives; null for division heads
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/Counts'
             divisions:
               type: array
               items: {$ref: '#/components/schemas/DivisionSummary'}

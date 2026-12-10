@@ -21,16 +21,23 @@ type authService interface {
 
 // Dependencies contains services required by HTTP handlers.
 type Dependencies struct {
-	Auth              authService
-	AuthConfig        config.AuthConfig
-	UserAdmin         adminUserService
-	OrganizationAdmin adminOrganizationService
-	Topics            topicService
-	Uploads           uploadService
-	Submissions       submissionService
-	Home              homeService
-	Portfolio         portfolioService
-	Search            searchService
+	Auth               authService
+	AccountSelf        accountSelfService
+	Drafts             draftService
+	Notifications      notificationService
+	AuthConfig         config.AuthConfig
+	UserAdmin          adminUserService
+	OrganizationAdmin  adminOrganizationService
+	AdminInsights      adminInsightsService
+	ExecutiveReports   executiveReportService
+	DivisionReports    divisionReportService
+	DivisionMonitoring divisionMonitoringService
+	Topics             topicService
+	Uploads            uploadService
+	Submissions        submissionService
+	Home               homeService
+	Portfolio          portfolioService
+	Search             searchService
 }
 
 type authHandler struct {

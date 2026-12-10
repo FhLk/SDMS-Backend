@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
@@ -47,7 +48,7 @@ type CreateInput struct {
 	IsSecret      bool
 	Fields        []FieldInput
 	// AssigneeUUIDs is optional for backward compatibility. A nil value assigns
-	// every eligible division member, while a non-nil value is the exact list
+	// every active non-admin account, while a non-nil value is the exact list
 	// selected by the topic manager.
 	AssigneeUUIDs *[]uuid.UUID
 }
@@ -121,7 +122,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (model.Topic, e
 		topic.Fields = fields
 		topic.Assignees = assignees
 		result = topic
-		return nil
+		return audit.Record(tx, "topic.created", "topic", topic.UUID, map[string]any{"division_uuid": topic.DivisionUUID})
 	})
 	if err != nil {
 		return model.Topic{}, err
@@ -371,7 +372,7 @@ func createTopicAssignees(db *gorm.DB, topicUUID uuid.UUID, requested *[]uuid.UU
 			if _, exists := eligible[userUUID]; !exists {
 				return nil, validationError(
 					fmt.Sprintf("assignee_uuids[%d]", index),
-					"assignee must be an active account",
+					"assignee must be an active non-admin account",
 				)
 			}
 		}
@@ -394,7 +395,8 @@ func listEligibleTopicAssigneeUUIDs(db *gorm.DB, requested *[]uuid.UUID) ([]uuid
 	var userUUIDs []uuid.UUID
 	query := db.Table("accounts").
 		Select("accounts.uuid").
-		Where("accounts.deactivated_at IS NULL")
+		Where("accounts.deactivated_at IS NULL").
+		Where("accounts.is_admin = ?", false)
 	if requested != nil {
 		query = query.Where("accounts.uuid IN ?", *requested)
 	}

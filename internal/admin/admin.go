@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -68,11 +69,16 @@ func Create(ctx context.Context, db *gorm.DB, input CreateInput) (*model.User, e
 		LastName:     input.LastName,
 		IsAdmin:      true,
 	}
-	if err := db.WithContext(ctx).Create(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return nil, ErrUsernameExists
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return ErrUsernameExists
+			}
+			return fmt.Errorf("create admin: %w", err)
 		}
-		return nil, fmt.Errorf("create admin: %w", err)
+		return audit.Record(tx, "user.created", "user", user.UUID, map[string]any{"is_admin": true, "is_exec": false})
+	}); err != nil {
+		return nil, err
 	}
 
 	return &user, nil

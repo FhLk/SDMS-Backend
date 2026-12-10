@@ -237,6 +237,8 @@ func mapUploadError(err error) error {
 		return apperror.New(fiber.StatusNotFound, "UPLOAD_NOT_FOUND", "Upload not found")
 	case errors.Is(err, upload.ErrFileAttached):
 		return apperror.New(fiber.StatusConflict, "FILE_ALREADY_ATTACHED", "Attached file must be removed through submission editing")
+	case errors.Is(err, upload.ErrFileInDraft):
+		return apperror.New(409, "FILE_IN_DRAFT", "Remove file from the draft before deleting it")
 	default:
 		return apperror.Wrap(fiber.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "Internal server error", err)
 	}

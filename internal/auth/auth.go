@@ -16,6 +16,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -102,7 +103,16 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		UserAgent:  truncate(input.UserAgent, 300),
 		CreatedAt:  now,
 	}
-	if err := s.db.WithContext(ctx).Create(&session).Error; err != nil {
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current model.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", user.UUID).Take(&current).Error; err != nil {
+			return err
+		}
+		if current.DeactivatedAt != nil || current.PasswordHash != user.PasswordHash {
+			return ErrInvalidCredentials
+		}
+		return tx.Create(&session).Error
+	}); err != nil {
 		return LoginResult{}, fmt.Errorf("create session: %w", err)
 	}
 

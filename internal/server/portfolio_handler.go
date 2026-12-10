@@ -73,7 +73,13 @@ func (h portfolioHandler) list(c fiber.Ctx) error {
 	if err != nil {
 		return mapPortfolioError(err)
 	}
+	semester, err := parseOptionalPortfolioSemester(c.Query("semester"))
+	if err != nil {
+		return mapPortfolioError(err)
+	}
 	result, err := h.service.List(c.Context(), portfolio.ListInput{
+		Semester: semester,
+		Division: c.Query("division"),
 		UserUUID: profile.User.UUID,
 		Year:     year,
 		Query:    c.Query("q"),
@@ -98,7 +104,13 @@ func (h portfolioHandler) downloadArchive(c fiber.Ctx) error {
 	if err != nil {
 		return mapPortfolioError(err)
 	}
+	semester, err := parseOptionalPortfolioSemester(c.Query("semester"))
+	if err != nil {
+		return mapPortfolioError(err)
+	}
 	archive, err := h.service.OpenArchive(c.Context(), portfolio.ArchiveInput{
+		Semester: semester,
+		Division: c.Query("division"),
 		UserUUID: profile.User.UUID,
 		Year:     year,
 	})
@@ -132,6 +144,20 @@ func parseOptionalPortfolioYear(value string) (*int16, error) {
 	}
 	year := int16(parsed)
 	return &year, nil
+}
+
+func parseOptionalPortfolioSemester(value string) (*int16, error) {
+	if value == "" {
+		return nil, nil
+	}
+	if value != "1" && value != "2" {
+		return nil, &portfolio.ValidationError{Field: "semester", Message: "semester must be 1 or 2"}
+	}
+	v := int16(1)
+	if value == "2" {
+		v = 2
+	}
+	return &v, nil
 }
 
 func mapPortfolioError(err error) error {

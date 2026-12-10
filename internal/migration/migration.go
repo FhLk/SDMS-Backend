@@ -51,8 +51,8 @@ func CurrentAcademicPeriod(now time.Time) (year int16, semester int16) {
 }
 
 // Up สร้างตารางทั้งหมดจาก GORM models และเติมข้อมูลตั้งต้น.
-// initializer ชุดนี้ออกแบบสำหรับฐานข้อมูลใหม่ จึงไม่มีขั้นตอนแปลง schema รุ่นเก่า.
-// การรันซ้ำทำได้โดยไม่สร้างฝ่ายหรือปีการศึกษาซ้ำ.
+// เพิ่มตารางและ indexes ที่ขาดในฐานข้อมูลเดิมได้ด้วย และการรันซ้ำ
+// ไม่สร้างฝ่ายหรือปีการศึกษาซ้ำ.
 func Up(db *gorm.DB, now time.Time) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if err := migrateAccountsTable(tx); err != nil {
@@ -65,15 +65,42 @@ func Up(db *gorm.DB, now time.Time) error {
 		if err := tx.AutoMigrate(SchemaModels()...); err != nil {
 			return fmt.Errorf("create database schema: %w", err)
 		}
+		if err := PersonalWorkspace(tx); err != nil {
+			return err
+		}
 		if err := seedDivisions(tx); err != nil {
 			return err
 		}
 		if err := seedCurrentAcademicYear(tx, now); err != nil {
 			return err
 		}
+		if err := removeAdminPendingAssignments(tx); err != nil {
+			return err
+		}
 
 		return nil
 	})
+}
+
+// removeAdminPendingAssignments repairs the previous all-active-accounts default.
+// Keep submitted work and closed-topic snapshots intact for historical reports.
+func removeAdminPendingAssignments(db *gorm.DB) error {
+	if err := db.Exec(`
+		DELETE FROM topic_assignees AS assigned
+		USING accounts AS account, topics AS topic
+		WHERE assigned.user_uuid = account.uuid
+		  AND assigned.topic_uuid = topic.uuid
+		  AND account.is_admin = TRUE
+		  AND topic.is_open = TRUE
+		  AND NOT EXISTS (
+			SELECT 1 FROM submissions AS submitted
+			WHERE submitted.topic_uuid = assigned.topic_uuid
+			  AND submitted.user_uuid = assigned.user_uuid
+		  )
+	`).Error; err != nil {
+		return fmt.Errorf("remove administrator pending assignments: %w", err)
+	}
+	return nil
 }
 
 // dropLegacyUserDivisionsTable removes the obsolete per-user membership
@@ -151,6 +178,10 @@ func SchemaModels() []any {
 		&model.Submission{},
 		&model.File{},
 		&model.Session{},
+		&model.AuditLog{},
+		&model.SubmissionDraft{},
+		&model.DraftFile{},
+		&model.Notification{},
 	}
 }
 

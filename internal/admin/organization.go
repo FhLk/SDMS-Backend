@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -136,7 +137,9 @@ func (s *OrganizationService) SetDivisionHead(ctx context.Context, code string, 
 		if err := tx.Preload("HeadUser").Where("uuid = ?", division.UUID).Take(&result).Error; err != nil {
 			return fmt.Errorf("load updated division head: %w", err)
 		}
-		return nil
+		return audit.Record(tx, "division.head_changed", "division", division.UUID, map[string]any{
+			"previous_head_uuid": division.HeadUserUUID, "head_uuid": userUUID,
+		})
 	})
 	if err != nil {
 		return model.Division{}, err
@@ -184,7 +187,12 @@ func (s *OrganizationService) CreateAcademicYear(ctx context.Context, input Crea
 
 		var err error
 		result, err = findAcademicYearSummary(tx, input.Year)
-		return err
+		if err != nil {
+			return err
+		}
+		return audit.Record(tx, "academic_year.created", "academic_year", year.UUID, map[string]any{
+			"year": year.Year, "current_semester": year.CurrentSemester,
+		})
 	})
 	if err != nil {
 		return AcademicYearSummary{}, err
@@ -248,7 +256,12 @@ func (s *OrganizationService) SetCurrentAcademicYear(ctx context.Context, input 
 
 		var err error
 		result, err = findAcademicYearSummary(tx, input.Year)
-		return err
+		if err != nil {
+			return err
+		}
+		return audit.Record(tx, "academic_year.current_changed", "academic_year", target.UUID, map[string]any{
+			"year": target.Year, "current_semester": semester,
+		})
 	})
 	if err != nil {
 		return AcademicYearSummary{}, err

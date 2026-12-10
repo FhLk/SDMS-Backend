@@ -74,6 +74,7 @@ func (s *Service) ListPending(ctx context.Context, userUUID uuid.UUID) ([]Pendin
 		Preload("Division").
 		Preload("AcademicYear").
 		Joins("JOIN topic_assignees ON topic_assignees.topic_uuid = topics.uuid AND topic_assignees.user_uuid = ?", userUUID).
+		Joins("JOIN accounts ON accounts.uuid = topic_assignees.user_uuid AND accounts.is_admin = ?", false).
 		Where("topics.is_open = ?", true).
 		Where("NOT EXISTS (SELECT 1 FROM submissions WHERE submissions.topic_uuid = topics.uuid AND submissions.user_uuid = ?)", userUUID).
 		Order("topics.due_date ASC").
@@ -185,6 +186,9 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 		if err := s.reconcileFiles(ctx, tx, current, topic.Fields, references); err != nil {
 			return err
 		}
+		if err := tx.Where("topic_uuid = ? AND user_uuid = ?", input.TopicUUID, input.UserUUID).Delete(&model.SubmissionDraft{}).Error; err != nil {
+			return fmt.Errorf("clear submitted draft: %w", err)
+		}
 		loaded, err := loadDetail(tx, topic, input.UserUUID)
 		if err != nil {
 			return err
@@ -243,7 +247,9 @@ func ensureAssigned(db *gorm.DB, topicUUID, userUUID uuid.UUID, lock bool) error
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicUUID, userUUID).Limit(1).Find(&assignee)
+	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicUUID, userUUID).
+		Where("user_uuid IN (?)", db.Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
+		Limit(1).Find(&assignee)
 	if result.Error != nil {
 		return fmt.Errorf("find submission assignee: %w", result.Error)
 	}

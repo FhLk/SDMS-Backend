@@ -10,7 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/notification"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -106,6 +108,30 @@ func (s *Service) Update(ctx context.Context, topicUUID uuid.UUID, input UpdateI
 			return err
 		}
 		result = loaded
+		// Record which properties changed, without copying confidential titles,
+		// form labels, options or answers into the administrative audit feed.
+		changedFields := make([]string, 0, 5)
+		if input.Title != nil {
+			changedFields = append(changedFields, "title")
+		}
+		if input.DueDate != nil {
+			changedFields = append(changedFields, "due_date")
+		}
+		if input.IsSecret != nil {
+			changedFields = append(changedFields, "is_secret")
+		}
+		if input.Fields != nil {
+			changedFields = append(changedFields, "fields")
+		}
+		if input.AssigneeUUIDs != nil {
+			changedFields = append(changedFields, "assignee_uuids")
+		}
+		if err := audit.Record(tx, "topic.updated", "topic", topicUUID, map[string]any{"division_uuid": current.DivisionUUID, "changed_fields": changedFields}); err != nil {
+			return err
+		}
+		if current.DueDate.Format(dateLayout) != loaded.DueDate.Format(dateLayout) {
+			return notification.RecordDeadlineChange(tx, loaded)
+		}
 		return nil
 	})
 	if err != nil {
@@ -150,7 +176,11 @@ func (s *Service) SetOpen(ctx context.Context, topicUUID uuid.UUID, open bool) (
 			return err
 		}
 		result = loaded
-		return nil
+		action := "topic.closed"
+		if open {
+			action = "topic.reopened"
+		}
+		return audit.Record(tx, action, "topic", topicUUID, map[string]any{"division_uuid": loaded.DivisionUUID})
 	})
 	if err != nil {
 		return model.Topic{}, err
@@ -178,7 +208,7 @@ func (s *Service) Delete(ctx context.Context, topicUUID uuid.UUID) error {
 		if err := tx.Delete(&topic).Error; err != nil {
 			return fmt.Errorf("delete topic: %w", err)
 		}
-		return nil
+		return audit.Record(tx, "topic.deleted", "topic", topicUUID, map[string]any{"division_uuid": topic.DivisionUUID})
 	})
 }
 
@@ -300,7 +330,7 @@ func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.
 			if _, canAssign := eligible[userUUID]; !canAssign {
 				return validationError(
 					fmt.Sprintf("assignee_uuids[%d]", index),
-					"assignee must be an active account",
+					"assignee must be an active non-admin account",
 				)
 			}
 		}

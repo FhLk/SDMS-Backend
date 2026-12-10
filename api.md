@@ -1,8 +1,20 @@
 # SDMS REST API
 
-เอกสารนี้เป็นสัญญา API ฉบับรวมของ SDMS ครอบคลุม route ที่ประกาศใช้งานอยู่ใน backend ทั้งหมด รวมถึงการกำหนดผู้ต้องส่งเป็นรายคนในแต่ละหัวข้อ
+เอกสารนี้เป็นสัญญา API ฉบับรวมของ SDMS ครอบคลุม API หลัก 53 operations รวมความสามารถแอดมิน ผู้บริหาร หัวหน้าฝ่าย และเครื่องมือส่วนตัวของครู พร้อม request/response และขอบเขตสิทธิ์ตามโค้ดปัจจุบัน
 
-อัปเดตล่าสุด: 8 พฤศจิกายน 2569 — ตรวจเทียบกับ routes, request/response structs และ response helpers ใน `internal/server`
+อัปเดตล่าสุด: 10 ธันวาคม 2569 — ตรวจเทียบกับ routes, request/response structs และ response helpers ใน `internal/server`
+
+อ่านตามงานที่ต้องเชื่อมต่อ:
+
+| งาน | รายละเอียด |
+|---|---|
+| Login และ session | [ระบบและ Authentication](#1-ระบบและ-authentication) |
+| หัวข้อและการส่งงาน | [จัดการหัวข้อ](#3-จัดการหัวข้อ), [ส่งคำตอบและตารางคำตอบ](#4-การส่งคำตอบและตารางคำตอบ) |
+| หน้าแรกและประวัติส่วนตัว | [หน้าแรกและสถิติ](#6-หน้าแรกและสถิติ), [แฟ้มของฉัน](#7-แฟ้มของฉัน) |
+| แอดมิน | [จัดการผู้ใช้](#9-จัดการผู้ใช้สำหรับแอดมิน), [ภาพรวมและประวัติ](#11-ภาพรวมและประวัติสำหรับแอดมิน) |
+| ผู้บริหาร | [รายงานผู้บริหารและส่งออก](#12-รายงานสำหรับผู้บริหาร) |
+| หัวหน้าฝ่าย | [แดชบอร์ด รายงาน และประวัติของฝ่าย](#13-เครื่องมือสำหรับหัวหน้าฝ่าย) |
+| คุณครู / บัญชีส่วนตัว | [โปรไฟล์ รหัสผ่าน ร่าง และแจ้งเตือน](#14-เครื่องมือส่วนตัวสำหรับคุณครู) |
 
 ## ข้อมูลทั่วไป
 
@@ -42,6 +54,9 @@ cookie ชื่อ `sdms_session` เป็น `HttpOnly`, path `/` และ `
 | คำที่ใช้ในเอกสาร | สิทธิ์ |
 | --- | --- |
 | ผู้ใช้ | บัญชีที่ login สำเร็จ |
+| ผู้ได้รับมอบหมาย | บัญชีที่มีรายการใน `topic_assignees` ของหัวข้อนั้น; การส่งงานและร่างไม่อนุญาตบัญชีแอดมิน |
+| ผู้บริหาร | บัญชีที่มี `is_exec = true` |
+| หัวหน้าฝ่ายนั้น | บัญชีที่ถูกตั้งเป็นหัวหน้าของฝ่ายที่ endpoint หรือหัวข้อระบุ |
 | ผู้แก้หัวข้อ | แอดมิน, หัวหน้าฝ่ายเจ้าของหัวข้อ หรือผู้สร้างหัวข้อ |
 | ผู้จัดการฝ่าย | แอดมิน หรือหัวหน้าฝ่ายนั้น |
 | ผู้ดูคำตอบลับทั้งหมด | ผู้บริหาร, หัวหน้าฝ่ายเจ้าของหัวข้อ หรือผู้สร้างหัวข้อ |
@@ -107,7 +122,7 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 
 ## สรุป endpoint ทั้งหมด
 
-### ระบบและบัญชี
+### ระบบและบัญชี — 10 operations
 
 | Method | Path | สิทธิ์ | ผลลัพธ์หลัก |
 | --- | --- | --- | --- |
@@ -115,10 +130,14 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `POST` | `/auth/login` | สาธารณะ | สร้าง session cookie |
 | `POST` | `/auth/logout` | สาธารณะ | ยกเลิก session และ cookie |
 | `GET` | `/me` | ผู้ใช้ | profile ของผู้ใช้ปัจจุบัน |
+| `PATCH` | `/me` | ผู้ใช้ | แก้คำนำหน้า ชื่อ และนามสกุลของตน |
+| `POST` | `/me/password` | ผู้ใช้ | เปลี่ยนรหัสผ่านพร้อมยกเลิกทุก session |
+| `GET` | `/me/notifications` | ผู้ใช้ | การแจ้งเตือนในระบบของตน |
+| `POST` | `/me/notifications/{uuid}/read` | ผู้ใช้ | ทำเครื่องหมายการแจ้งเตือนของตนว่าอ่านแล้ว |
 | `GET` | `/users` | ผู้ใช้ | directory บุคลากรที่เปิดใช้งาน |
 | `GET` | `/years` | ผู้ใช้ | รายการปีการศึกษา |
 
-### หัวข้อ การส่งงาน และไฟล์
+### หัวข้อ การส่งงาน และไฟล์ — 18 operations
 
 | Method | Path | สิทธิ์ | ผลลัพธ์หลัก |
 | --- | --- | --- | --- |
@@ -130,28 +149,39 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `POST` | `/topics/{uuid}/reopen` | ผู้แก้หัวข้อ | เปิดรับคำตอบอีกครั้ง |
 | `DELETE` | `/topics/{uuid}` | ผู้แก้หัวข้อ | ลบหัวข้อที่ยังไม่มีคำตอบ |
 | `GET` | `/topics/{uuid}` | ผู้ใช้ตาม scope | รายละเอียดหัวข้อและตารางคำตอบ |
-| `GET` | `/topics/{uuid}/pending-names` | ผู้แก้หัวข้อ | รายชื่อผู้ที่ยังไม่ส่ง |
+| `GET` | `/topics/{uuid}/pending-names` | ผู้บริหาร/ผู้แก้หัวข้อ | รายชื่อผู้ที่ยังไม่ส่ง |
 | `GET` | `/me/pending` | ผู้ใช้ | หัวข้อเปิดที่ตนยังไม่ส่ง |
 | `GET` | `/topics/{uuid}/my-submission` | ผู้ใช้ | แบบฟอร์มและคำตอบของตน |
 | `PUT` | `/topics/{uuid}/my-submission` | ผู้ที่ถูกกำหนด | สร้างหรือแก้คำตอบ |
+| `GET` | `/topics/{uuid}/my-draft` | ผู้ได้รับมอบหมาย | อ่านร่างส่วนตัว |
+| `PUT` | `/topics/{uuid}/my-draft` | ผู้ได้รับมอบหมาย | บันทึกร่างระหว่างเปิดรับ |
+| `DELETE` | `/topics/{uuid}/my-draft` | ผู้ได้รับมอบหมาย | ล้างร่างโดยไม่ลบคำตอบจริง |
 | `POST` | `/uploads` | ผู้ที่ถูกกำหนด | อัปโหลดไฟล์แบบ staged |
-| `DELETE` | `/uploads/{uuid}` | เจ้าของไฟล์ staged | ลบไฟล์ staged |
-| `GET` | `/files/{uuid}` | ผู้ใช้ตาม scope | เปิดดูหรือดาวน์โหลดไฟล์ attached |
+| `DELETE` | `/uploads/{uuid}` | เจ้าของไฟล์ staged | ลบไฟล์ที่ยังไม่ attached และไม่ได้จองในร่าง |
+| `GET` | `/files/{uuid}` | ผู้ใช้ตาม scope | ดาวน์โหลดไฟล์ attached หรือไฟล์ร่างของตน |
 
-### หน้าแรก แฟ้ม และค้นหา
+### หน้าแรก รายงาน แฟ้ม และค้นหา — 11 operations
 
 | Method | Path | สิทธิ์ | ผลลัพธ์หลัก |
 | --- | --- | --- | --- |
 | `GET` | `/home` | ผู้ใช้ | dashboard ส่วนตัวและภาพรวมตามสิทธิ์ |
 | `GET` | `/divisions/{code}/stats` | ผู้บริหาร/หัวหน้าฝ่าย | สถิติฝ่าย |
+| `GET` | `/divisions/{code}/dashboard` | ผู้บริหาร/หัวหน้าฝ่ายนั้น | ติดตามงานใกล้ครบกำหนดและงานค้าง |
+| `GET` | `/divisions/{code}/audit-logs` | ผู้บริหาร/หัวหน้าฝ่ายนั้น | ประวัติเปลี่ยนแปลงหัวข้อของฝ่าย |
+| `GET` | `/divisions/{code}/reports` | ผู้บริหาร/หัวหน้าฝ่ายนั้น | รายงานย้อนหลังเฉพาะฝ่าย |
+| `GET` | `/divisions/{code}/reports/export` | ผู้บริหาร/หัวหน้าฝ่ายนั้น | ส่งออกรายงานฝ่าย Excel/PDF |
+| `GET` | `/executive/reports` | ผู้บริหาร | รายงานย้อนหลังและเปรียบเทียบแต่ละฝ่าย |
+| `GET` | `/executive/reports/export` | ผู้บริหาร | ส่งออกรายงาน Excel/PDF |
 | `GET` | `/me/submissions` | ผู้ใช้ | ประวัติการส่งของตน |
 | `GET` | `/me/files.zip` | ผู้ใช้ | ดาวน์โหลดไฟล์ของตนเป็น ZIP |
 | `GET` | `/search` | ผู้ใช้ | ค้นหัวข้อและคำตอบตาม scope |
 
-### งานแอดมิน
+### งานแอดมิน — 14 operations
 
 | Method | Path | ผลลัพธ์หลัก |
 | --- | --- | --- |
+| `GET` | `/admin/overview` | จำนวนผู้ใช้ หัวข้อ และพื้นที่ไฟล์ |
+| `GET` | `/admin/audit-logs` | ประวัติการเปลี่ยนแปลงพร้อมตัวกรองและ cursor |
 | `GET` | `/admin/users` | รายการผู้ใช้ทั้งหมด |
 | `POST` | `/admin/users` | สร้างผู้ใช้ |
 | `PATCH` | `/admin/users/{uuid}` | แก้หรือเปิด/ปิดผู้ใช้ |
@@ -169,7 +199,7 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 
 ### เอกสาร API
 
-สอง route นี้เพิ่มจาก API หลัก 38 operations และไม่ต้อง login:
+สอง route นี้แยกจาก API หลัก 53 operations และไม่ต้อง login:
 
 | Method | Path | Content-Type | ผลลัพธ์ |
 | --- | --- | --- | --- |
@@ -177,6 +207,8 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `GET` | `/openapi.yaml` | `application/yaml` | OpenAPI 3.0.3 contract |
 
 ใช้ `POST /auth/login` ใน Swagger UI เพื่อรับ session cookie ก่อนทดลอง protected endpoints บน origin เดียวกัน
+
+OpenAPI ถูก embed ในไบนารี การแก้ `internal/server/openapi.yaml` จะปรากฏบน `/docs` และ `/openapi.yaml` หลัง build และเริ่ม API ใหม่ browser อาจ cache เอกสารไว้ได้ 300 วินาที ให้ reload เมื่อยังเห็นเวอร์ชันเก่า
 
 ## Object ที่ใช้ร่วมกัน
 
@@ -381,7 +413,7 @@ Response `200 OK`:
 }
 ```
 
-บัญชีที่ endpoint นี้คืนมาทุกบัญชีมี `is_topic_assignee_eligible: true` รวมทั้งหัวหน้าฝ่าย ผู้บริหาร และแอดมิน การเลือกผู้ต้องส่งไม่ต้องกรองตามฝ่าย และ Backend จะตรวจว่าบัญชียังเปิดใช้งานเมื่อบันทึก
+บัญชีที่เปิดใช้งานและไม่ใช่แอดมินมี `is_topic_assignee_eligible: true` รวมทั้งหัวหน้าฝ่ายและผู้บริหาร ส่วนแอดมินมีค่า `false` แม้มีสิทธิ์ผู้บริหารด้วย ให้ใช้ flag นี้กรองตัวเลือกผู้ต้องส่ง การเลือกไม่ต้องกรองตามฝ่าย และ Backend จะตรวจว่าบัญชียังเปิดใช้งานและไม่ใช่แอดมินเมื่อบันทึก
 
 ### `GET /years`
 
@@ -520,8 +552,8 @@ Request:
 - `required` มีค่าเริ่มต้นเป็น `true`
 - `choice` ต้องมีตัวเลือกไม่ซ้ำ 2-100 ค่า แต่ละค่าไม่เกิน 120 ตัวอักษร
 - `assignee_uuids` ต้องมีอย่างน้อย 1 UUID และห้ามซ้ำ
-- ผู้ต้องส่งที่เลือกต้องเป็นบัญชีที่เปิดใช้งาน โดยเลือกหัวหน้าฝ่าย ผู้บริหาร และแอดมินได้
-- หากไม่ส่ง `assignee_uuids` ระบบเลือกบัญชีที่เปิดใช้งานทั้งหมด
+- ผู้ต้องส่งที่เลือกต้องเป็นบัญชีที่เปิดใช้งานและไม่ใช่แอดมิน โดยเลือกหัวหน้าฝ่ายและผู้บริหารได้
+- หากไม่ส่ง `assignee_uuids` ระบบเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
 - ปีและภาคเรียนมาจากปีการศึกษาปัจจุบัน
 
 Response `200 OK`: `data` เป็น Topic พร้อม `assignee_uuids`
@@ -759,7 +791,7 @@ Response `200 OK`:
 
 ### `GET /topics/{uuid}/pending-names`
 
-ใช้ได้เฉพาะผู้แก้หัวข้อ คืน array ของ user object แบบเดียวกับ `data.rows[].user` สำหรับผู้ต้องส่งที่ยังไม่มี submission
+ใช้ได้เฉพาะผู้บริหารหรือผู้แก้หัวข้อ คืน array ของ user object แบบเดียวกับ `data.rows[].user` สำหรับผู้ต้องส่งที่ยังไม่มี submission รวมถึงหัวข้อลับ การดูรายชื่อด้วยบทบาทผู้บริหารไม่ได้ให้สิทธิ์แก้หัวข้อ
 
 Response `200 OK`:
 
@@ -823,13 +855,13 @@ Response `200 OK`:
 }
 ```
 
-ไฟล์ staged ที่ไม่ถูกแนบกับ submission จะหมดอายุตามค่าตั้งต้น 24 ชั่วโมง
+ไฟล์ staged ที่ไม่ได้จองอยู่ในร่างจะหมดอายุตามค่าตั้งต้น 24 ชั่วโมง ไฟล์ที่ถูกอ้างในร่างจะถูกเก็บไว้จนส่งจริง ล้างร่าง ถอดไฟล์จากร่าง หรือถอด assignment
 
 กรณีผิดพลาด: ไฟล์ใหญ่เกิน/ว่าง, ไม่พบหัวข้อหรือ field, field ไม่ใช่ชนิดไฟล์, หัวข้อปิด หรือไม่มีสิทธิ์
 
 ### `DELETE /uploads/{uuid}`
 
-ลบได้เฉพาะไฟล์ staged ของผู้ใช้เอง Response `200 OK` ใช้ success envelope แบบไม่มี `data`; ไฟล์ attached ต้องถอดผ่านการแก้ submission และจะตอบ `409`
+ลบได้เฉพาะไฟล์ staged ของผู้ใช้เองที่ไม่ได้จองอยู่ในร่าง Response `200 OK` ใช้ success envelope แบบไม่มี `data`; ไฟล์ attached ต้องถอดผ่านการแก้ submission ส่วนไฟล์ที่อยู่ในร่างต้องถอดจากร่างก่อน ทั้งสองกรณีตอบ `409` ถ้าลบผ่าน endpoint นี้
 
 ```json
 {
@@ -849,7 +881,7 @@ Response เป็น binary stream พร้อม header:
 - `Cache-Control: private, no-store`
 - `X-Content-Type-Options: nosniff`
 
-เปิดได้เฉพาะไฟล์สถานะ attached และใช้ scope เดียวกับตารางคำตอบ หัวข้อลับที่ไม่มีสิทธิ์ตอบ `403`; UUID ที่ไม่มีหรือเป็น staged/trashed ตอบ `404`
+ไฟล์ attached ใช้ scope เดียวกับตารางคำตอบ หัวข้อลับที่ไม่มีสิทธิ์ตอบ `403` ไฟล์ staged ที่ถูกจองไว้ในร่างเปิดได้เฉพาะเจ้าของซึ่งยังมี assignment ของหัวข้อนั้น UUID ที่ไม่มี เป็น staged ที่ไม่ได้จองในร่าง เป็นของผู้อื่น หรือเป็น trashed ตอบ `404`
 
 ## 6. หน้าแรกและสถิติ
 
@@ -862,6 +894,7 @@ Response `200 OK`:
   "status": 200,
   "data": {
     "my": {
+      "near_due_count": 1,
       "counts": {
         "topic_count": 4,
         "required_count": 4,
@@ -879,6 +912,8 @@ Response `200 OK`:
       ]
     },
     "overview": {
+      "scope": "school",
+      "total": {},
       "school": {},
       "divisions": []
     }
@@ -890,6 +925,8 @@ Response `200 OK`:
 - `pending_topics[]`: `uuid`, `title`, `division`, `academic_year`, `semester`, `due_date`, `is_secret`, `status`
 - `recent_submissions[]`: `uuid`, `topic_uuid`, `title`, `division`, `academic_year`, `semester`, `due_date`, `status`, `submitted_at`, `updated_at`; สูงสุด 5 รายการ
 - `overview` มีเฉพาะผู้บริหารและหัวหน้าฝ่าย ผู้ใช้อื่นได้ `null`
+- `overview.scope` เป็น `school` สำหรับผู้บริหาร หรือ `division` สำหรับหัวหน้าฝ่าย; `total` รวมเฉพาะฝ่ายที่มีสิทธิ์ และ `divisions` ไม่มีฝ่ายอื่น
+- `overview.school` คืนตัวเลขโรงเรียนเฉพาะผู้บริหาร สำหรับหัวหน้าฝ่ายเป็น `null` ให้ frontend อ่าน `overview.total` และชื่อฝ่ายแทน
 - counts ทั้งหมดนับเฉพาะหัวข้อที่เปิดอยู่
 
 ### `GET /divisions/{code}/stats`
@@ -926,6 +963,8 @@ Query:
 | ชื่อ | Required | ความหมาย |
 | --- | --- | --- |
 | `year` | ไม่ | ปี พ.ศ. |
+| `semester` | ไม่ | `1` หรือ `2`; ไม่ส่งคือทุกภาคเรียน |
+| `division` | ไม่ | รหัสฝ่าย เช่น `aca`; ไม่ส่งคือทุกฝ่าย |
 | `q` | ไม่ | ค้นบางส่วนในชื่อหัวข้อ, JSON คำตอบ และชื่อไฟล์ |
 
 Response `200 OK`:
@@ -975,7 +1014,7 @@ Response `200 OK`:
 
 ### `GET /me/files.zip`
 
-Query `year` เป็นปี พ.ศ. และไม่บังคับ หากไม่ส่งจะรวมทุกปี
+รองรับ query `year` เป็นปี พ.ศ., `semester=1|2` และ `division=aca|bud|per|gen` ทุกตัวไม่บังคับและใช้ร่วมกันได้ หากไม่ส่งจะรวมทุกปี ทุกภาคเรียน และทุกฝ่ายของผู้ใช้ปัจจุบัน รหัสฝ่ายที่ไม่พบได้ ZIP ว่าง
 
 Response `200 OK` เป็น `application/zip` แบบ stream พร้อม `Content-Disposition: attachment` ภายในจัดไฟล์ใต้โฟลเดอร์ `ปี/ฝ่าย/หัวข้อ/`
 
@@ -1140,6 +1179,8 @@ Response `200 OK`: `data` เป็น admin user object
 ```
 
 Response `200 OK` ใช้ envelope เดียวกับการสร้างผู้ใช้ โดย `data` เป็น admin user object ล่าสุด ใช้ `is_active: false` เพื่อปิดบัญชีโดยไม่ลบประวัติ
+
+หากปิดบัญชีหรือถอน `is_admin` ของแอดมินที่เปิดใช้งานคนสุดท้ายจะได้ `409` การแก้ไขที่สำเร็จบันทึกในประวัติการทำรายการด้วย
 
 ### `POST /admin/users/{uuid}/password`
 
@@ -1310,22 +1351,276 @@ Response `200 OK` ใช้ success envelope โดย `data` เป็น acade
 
 กรณีผิดพลาด: ปีหรือภาคเรียนไม่ถูกต้อง หรือไม่พบปีการศึกษา
 
+## 11. ภาพรวมและประวัติสำหรับแอดมิน
+
+ทั้งสอง endpoint ต้อง login ด้วยบัญชี `is_admin = true`; ผู้บริหารที่ไม่มีบทบาทแอดมินจะได้ `403`
+
+### `GET /admin/overview`
+
+คืนจำนวนผู้ใช้และหัวข้อทุกปี รวมทั้งขนาดไฟล์ที่ระบบยังติดตามอยู่ โดยไม่คืนเนื้อหาหรือคำตอบลับ
+
+```json
+{
+  "status": 200,
+  "data": {
+    "users": {"total": 42, "active": 40, "inactive": 2, "active_admins": 2},
+    "topics": {"total": 20, "open": 8, "closed": 12},
+    "storage": {"files": 100, "bytes": 104857600}
+  },
+  "message": "success"
+}
+```
+
+`storage` นับไฟล์สถานะ `staged` และ `attached` โดยไม่นับ `trashed` ขนาดนี้มาจาก metadata ของไฟล์ในฐานข้อมูล ไม่ใช่ยอดใช้งานหรือค่าบริการจริงจากผู้ให้บริการ storage
+
+### `GET /admin/audit-logs`
+
+| Query | ความหมาย |
+| --- | --- |
+| `limit` | จำนวนรายการ 1–100 ค่าเริ่มต้น 50 |
+| `before` | UUID จาก `next_cursor` ของหน้าก่อน |
+| `actor_uuid` | กรองตามบัญชีผู้ทำรายการ |
+| `target_uuid` | กรองตามบัญชี ฝ่าย ปีการศึกษา หรือหัวข้อที่ถูกแก้ไข |
+| `action` | กรองตามชนิดรายการ เช่น `user.updated` |
+
+คืน `data.items` เรียง UUIDv7 ล่าสุดก่อน และ `data.next_cursor` เป็น UUID สำหรับหน้าถัดไป หรือ `null` เมื่อจบรายการ ตัวกรองทั้งหมดใช้ร่วมกันได้ UUID ผิดรูปแบบหรือ `limit` นอกช่วงจะได้ `400`
+
+แต่ละรายการประกอบด้วย `uuid`, `actor_uuid`, `actor_name`, `action`, `resource`, `target_uuid`, `metadata`, `created_at` ชื่อผู้ทำรายการเป็นชื่อ ณ เวลาทำรายการ งาน CLI/ระบบใช้ `actor_uuid: null` และ `actor_name: "system"` การนำเข้าเป็นชุดใช้ `target_uuid: null`
+
+| Action | รายการที่บันทึก |
+| --- | --- |
+| `user.created` | เพิ่มบัญชี รวมคำสั่งสร้างแอดมิน |
+| `user.updated` | แก้ข้อมูล สิทธิ์ หรือสถานะบัญชี พร้อมสิทธิ์ก่อนแก้ |
+| `user.password_reset` | ตั้งรหัสผ่านใหม่ โดยไม่บันทึกรหัสผ่านหรือ hash |
+| `user.profile_updated` | ผู้ใช้แก้ชื่อของตน เก็บเฉพาะชื่อ fields ที่แก้ |
+| `user.password_changed` | ผู้ใช้ยืนยันรหัสเดิมแล้วเปลี่ยนรหัสผ่านเอง พร้อมยกเลิกทุก session |
+| `users.imported` | นำเข้าบุคลากรสำเร็จ พร้อมจำนวนและ `user_uuids` ของบัญชีที่สร้าง |
+| `division.head_changed` | เปลี่ยนหัวหน้าฝ่าย พร้อม UUID คนเดิมและคนใหม่ |
+| `academic_year.created` | เพิ่มปีการศึกษา |
+| `academic_year.current_changed` | เปลี่ยนปีหรือภาคเรียนปัจจุบัน |
+| `topic.created`, `topic.updated`, `topic.closed`, `topic.reopened`, `topic.deleted` | เปลี่ยนแปลงหัวข้อ โดยไม่คัดลอกชื่อหัวข้อ ช่องฟอร์ม หรือคำตอบลับลงในประวัติ |
+
+บันทึกเฉพาะรายการที่สำเร็จใน transaction เดียวกับการเปลี่ยนแปลง หากเขียนประวัติไม่ได้ ระบบจะยกเลิกการเปลี่ยนแปลงด้วย ประวัติหัวข้อยังอยู่หลังลบหัวข้อ ไม่มี API แก้หรือลบประวัติ และไม่มีการสร้างประวัติย้อนหลังสำหรับข้อมูลเดิม
+
+### ป้องกันแอดมินคนสุดท้าย
+
+`PATCH /admin/users/{uuid}` จะได้ `409` พร้อมข้อความ `Cannot deactivate or remove the role of the last active administrator` หากปิดบัญชีหรือถอน `is_admin` ของแอดมินที่เปิดใช้งานคนสุดท้าย แม้มีคำขอพร้อมกันหลายรายการ บัญชีแอดมินที่ปิดใช้งานแล้วไม่นับเป็นผู้ดูแลที่เหลืออยู่
+
+### เริ่มใช้งานหลังอัปเดต
+
+รัน `go run ./cmd/migrate` เพื่อเพิ่มตาราง `audit_logs` และ indexes ก่อนเปิด API รุ่นใหม่ หากใช้ database role แยกสำหรับ runtime ให้ role นั้นมีสิทธิ์ `SELECT, INSERT` บนตาราง `audit_logs` ด้วย โดยใช้ช่องทาง migration เดิมของระบบ
+
+## 12. รายงานสำหรับผู้บริหาร
+
+ต้อง login และมี `is_exec = true` บัญชีที่มีทั้ง `is_exec` และ `is_admin` ใช้ได้ แอดมิน หัวหน้าฝ่าย หรือบุคลากรที่ไม่มี `is_exec` จะได้ `403`
+
+### `GET /executive/reports`
+
+ตัวอย่าง: `GET /api/executive/reports?year=2569&semester=2`
+
+| Query | ค่า | ค่าเริ่มต้น |
+| --- | --- | --- |
+| `year` | ปีการศึกษา พ.ศ. 2400–3000 ที่มีในระบบ | ปีการศึกษาปัจจุบันที่ตั้งไว้ |
+| `semester` | `1` หรือ `2` | รวมทั้งสองภาคเรียน |
+
+รายงานรวมทั้งหัวข้อที่เปิดและปิดรับแล้ว ใช้รายชื่อผู้ต้องส่งใน `topic_assignees` และเก็บการนับบัญชีที่ปิดใช้งานแต่ยังอยู่ในรายชื่อนั้น ตัวเลขทั้งหมดเป็นข้อมูลที่ยังเก็บอยู่ ณ เวลาสร้างรายงาน ไม่ใช่การจำลองสถานะฐานข้อมูลกลับไปในวันสิ้นภาคเรียน
+
+`data` ประกอบด้วย:
+
+| Field | ความหมาย |
+| --- | --- |
+| `period` | `year`, `semester`; ภาคเรียน `null` หมายถึงทั้งปี |
+| `previous_period` | ปีก่อนเมื่อดูทั้งปี หรือภาคเรียนก่อนเมื่อเลือกภาคเรียน เช่น ภาคเรียน 1 เทียบภาคเรียน 2 ของปีก่อน |
+| `generated_at` | เวลาสร้างรายงานแบบ RFC 3339 |
+| `school` | `current`, `previous`, `submission_rate_change` ของทั้งโรงเรียน |
+| `divisions[]` | `division` พร้อม `current`, `previous`, `submission_rate_change` เรียงตามลำดับฝ่าย |
+| `trend[]` | 4 ภาคเรียนต่อเนื่อง เรียงเก่าไปใหม่ แต่ละรายการมี `year`, `semester`, `school`, `divisions[]` ซึ่งแต่ละฝ่ายมี `division`, `metrics` |
+
+แนวโน้มสิ้นสุดที่ภาคเรียนที่เลือก หรือภาคเรียน 2 ของปีที่เลือกเมื่อดูทั้งปี ช่วงที่ไม่มีข้อมูลคืนจำนวนเป็น 0 และอัตราเป็น `null`
+
+แต่ละชุด `metrics` มี:
+
+| Field | ความหมาย |
+| --- | --- |
+| `topic_count` | จำนวนหัวข้อ รวมถึงหัวข้อที่ไม่มีผู้ต้องส่ง |
+| `required_count` | จำนวนรายการที่ต้องส่ง รวมทุกหัวข้อ บุคคลเดียวมีหลายรายการได้ |
+| `submitted_count` | จำนวนที่ส่งแล้ว ทั้งตรงเวลาและล่าช้า |
+| `on_time_count` | จำนวนส่งตรงเวลา โดยนับวันครบกำหนดจนถึงก่อนเที่ยงคืนเวลาไทย |
+| `late_count` | จำนวนส่งหลังวันครบกำหนด |
+| `pending_count` | จำนวนที่ยังไม่ส่งและยังไม่พ้นกำหนด ณ วันสร้างรายงาน |
+| `overdue_count` | จำนวนที่ยังไม่ส่งและพ้นวันครบกำหนดแล้ว |
+| `submission_rate` | `submitted_count / required_count × 100` |
+| `on_time_rate` | `on_time_count / required_count × 100` |
+
+อัตราเป็นร้อยละ 0–100 ปัดทศนิยมสองตำแหน่ง และเป็น `null` เมื่อ `required_count = 0` อัตราทั้งโรงเรียนคำนวณจากจำนวนรวม ไม่ใช่เฉลี่ยร้อยละของแต่ละฝ่าย `submission_rate_change` คืออัตราปัจจุบันลบอัตราช่วงก่อน หน่วยจุดร้อยละ เช่น 50% → 70% เท่ากับ `20` หากช่วงใดไม่มีฐานคำนวณจะเป็น `null`
+
+### `GET /executive/reports/export`
+
+ใช้ `year` และ `semester` เช่นเดียวกับรายงาน JSON และต้องส่ง `format=xlsx` หรือ `format=pdf`
+
+- Excel: ไฟล์ `.xlsx` มีแผ่นงาน **สรุป**, **เปรียบเทียบฝ่าย**, **แนวโน้ม** พร้อมตัวเลขและอัตราเป็นชนิดตัวเลขจริง
+- PDF: รายงาน A4 แนวนอนภาษาไทย มีตารางเปรียบเทียบและกราฟแท่งแนวโน้ม พร้อมวันที่สร้างรายงานและการแบ่งหน้า
+- ส่งเป็น binary attachment ชื่อ `sdms-report-{year}-semester-{1|2|all}.{xlsx|pdf}` ไม่ครอบ JSON envelope
+- รายงาน JSON และไฟล์ส่งออกใช้ `Cache-Control: private, no-store`
+
+กรณีผิดพลาด: query หรือรูปแบบไฟล์ผิดได้ `400`; ยังไม่ login ได้ `401`; ไม่มีบทบาทผู้บริหารได้ `403`; ปีที่ระบุไม่มีได้ `404`; ไม่ระบุปีและระบบยังไม่ตั้งปีปัจจุบันได้ `409`
+
+รายงานนี้ไม่เพิ่มขั้นตอนอนุมัติ/ส่งกลับแก้ไข และไม่เพิ่มสิทธิ์จัดการผู้ใช้หรือหัวข้อให้ผู้บริหาร ใช้งานกับ schema เดิมได้โดยไม่ต้องเพิ่มตารางสำหรับฟีเจอร์รายงาน
+
 ## HTTP status เฉพาะโดเมน
 
 error response จะไม่มี field `code` หรือ `details`; client ใช้ HTTP status ร่วมกับ `message`
 
 | HTTP | กรณี |
 | --- | --- |
-| `400` | UUID/ปี/ฝ่ายไม่ถูกต้อง, field ไม่ใช่ชนิดไฟล์ หรือ import ไม่ใช่ CSV/XLSX |
+| `400` | UUID/ปี/ฝ่าย/query ไม่ถูกต้อง, รหัสเดิมไม่ถูกต้อง, profile มี property ที่ไม่รองรับ, ค่าร่าง/คำตอบไม่ผ่าน validation, field ไม่ใช่ชนิดไฟล์ หรือ import ไม่ใช่ CSV/XLSX |
 | `404` | ไม่พบผู้ใช้ ฝ่าย ปีการศึกษา หัวข้อ field หรือไฟล์ |
-| `409` | username/ปีซ้ำ, ยังไม่มีปีปัจจุบัน, ไม่มีผู้ต้องส่ง, พยายามถอดผู้ที่ส่งแล้ว, เปลี่ยนชนิด field หลังมีคำตอบ, ลบหัวข้อที่มีคำตอบ, ส่งหลังปิดหัวข้อ หรือลบไฟล์ attached โดยตรง |
+| `409` | username/ปีซ้ำ, ยังไม่มีปีปัจจุบัน, ไม่มีผู้ต้องส่ง, พยายามถอดผู้ที่ส่งแล้ว, เปลี่ยนชนิด field หลังมีคำตอบ, ลบหัวข้อที่มีคำตอบ, ส่ง/บันทึกร่างหลังปิดหัวข้อ, revision ร่างไม่ตรง, ถอนแอดมินที่เปิดใช้งานคนสุดท้าย หรือลบไฟล์ที่ attached/จองในร่างโดยตรง |
+
+## 13. เครื่องมือสำหรับหัวหน้าฝ่าย
+
+ทุก endpoint ในส่วนนี้ต้อง login และเป็นหัวหน้าฝ่ายที่ตรงกับ `{code}` หรือมี `is_exec = true` สิทธิ์แอดมินเพียงอย่างเดียวไม่เพียงพอ บัญชีที่เป็นทั้งแอดมินและหัวหน้าฝ่ายใช้ได้เฉพาะฝ่ายที่รับผิดชอบ ตรวจบทบาทจากฐานข้อมูลใหม่ทุก request จึงหมดสิทธิ์ทันทีเมื่อเปลี่ยนหัวหน้าฝ่าย ใช้ session cookie เดิมได้ และ response ทุกชนิดมี `Cache-Control: private, no-store`
+
+### `GET /divisions/{code}/reports`
+
+ตัวอย่าง `GET /api/divisions/aca/reports?year=2569&semester=2`
+
+ใช้ query `year` และ `semester` รวมถึงสูตรคำนวณเดียวกับรายงานผู้บริหาร: ไม่ส่งปีใช้ปีปัจจุบัน ไม่ส่งภาคเรียนรวมทั้งปี รวมงานเปิดและปิดรับ เปรียบเทียบปีหรือภาคเรียนก่อน และแนวโน้ม 4 ภาคเรียน นับจากรายชื่อผู้ต้องส่งจริงรวมบัญชีที่ปิดใช้งาน ใช้ข้อมูลปัจจุบันของหัวข้อในปีนั้น ไม่ใช่การย้อนคืน snapshot ณ วันในอดีต
+
+`data` ประกอบด้วย `division`, `period`, `previous_period`, `generated_at`, `current`, `previous`, `submission_rate_change`, `trend[]` โดย `current` และ `previous` ใช้ชุด ExecutiveMetrics ในหัวข้อ 12 ส่วนแต่ละ trend มี `year`, `semester`, `metrics` ทั้งหมดเป็นเฉพาะฝ่ายที่ระบุ ไม่มี `school` หรือรายการฝ่ายอื่น ช่วงที่ไม่มีผู้ต้องส่งมีอัตรา `null`
+
+### `GET /divisions/{code}/reports/export`
+
+ตัวอย่าง `GET /api/divisions/aca/reports/export?year=2569&semester=2&format=pdf`
+
+รองรับ `format=xlsx|pdf` ใช้ scope และช่วงเวลาเดียวกับ JSON รายงาน ไฟล์มีสรุป เปรียบเทียบช่วงก่อน และแนวโน้มเฉพาะฝ่ายนั้น Excel เก็บตัวเลขจริง ส่วน PDF รองรับภาษาไทย ส่งกลับ binary attachment จึงต้องอ่านเป็นไฟล์
+
+### `GET /divisions/{code}/dashboard`
+
+ตัวอย่าง `GET /api/divisions/aca/dashboard?year=2569&semester=2&status=near_due&near_due_days=7&limit=20`
+
+| Query | ค่าเริ่มต้น / ความหมาย |
+|---|---|
+| `year` | ปีปัจจุบัน ช่วง 2400–3000 |
+| `semester` | ไม่ส่งคือทั้งปี; รองรับ 1 หรือ 2 |
+| `near_due_days` | 7; ช่วง 1–30 วัน |
+| `status` | `all`; เลือก `near_due`, `overdue`, `pending` |
+| `limit` | 20; ช่วง 1–100 |
+| `before` | UUID จาก `next_cursor` หน้าก่อน |
+
+`data` มี `division`, `period`, `generated_at`, `near_due_days`, `counts`, `topics[]`, `next_cursor` นับเฉพาะหัวข้อเปิดในฝ่ายและช่วงเวลาที่เลือก
+
+- `counts.open_topic_count`: จำนวนหัวข้อเปิด รวมที่ไม่มีผู้ต้องส่งหรือส่งครบแล้ว
+- `counts.required_count`, `submitted_count`: จำนวนงานที่ต้องส่งและส่งแล้ว
+- `counts.pending_count`: ยังไม่ส่งและกำหนดส่งตั้งแต่วันนี้เป็นต้นไป
+- `counts.near_due_count`: ส่วนหนึ่งของ pending ที่กำหนดส่งตั้งแต่วันนี้ถึงวันนี้บวก `near_due_days` รวมวันปลายทาง
+- `counts.overdue_count`: ยังไม่ส่งและเลยวันกำหนดแล้ว
+
+เทียบวันตาม Asia/Bangkok; `pending_count + overdue_count = required_count - submitted_count` ตัวเลข summary ไม่เปลี่ยนตาม `status`, `limit` หรือ `before`
+
+`topics[]` มีเฉพาะหัวข้อที่ยังมีผู้ไม่ส่ง เรียง UUID จากใหม่ไปเก่า แต่ละรายการมี `uuid`, `title`, `due_date` (YYYY-MM-DD), `is_secret`, `required_count`, `submitted_count`, `outstanding_count`, `status` โดย `status=near_due` รวมวันนี้ถึงขอบเขต, `overdue` คือก่อนวันนี้, `pending` คือหลังขอบเขตใกล้ครบกำหนด กรอง `status=all` เพื่อดูทั้งหมด รวมชื่อหัวข้อลับของฝ่ายตนได้ ไม่มีรายชื่อบุคคลใน response นี้ ให้เจาะรายชื่อด้วย `GET /topics/{uuid}/pending-names` ค่า `next_cursor=null` หมายถึงหน้าสุดท้าย
+
+### `GET /divisions/{code}/audit-logs`
+
+รองรับ `limit` (default 20, 1–100), `before` (UUID), `topic_uuid` (UUID), `action` (`topic.created`, `topic.updated`, `topic.closed`, `topic.reopened`, `topic.deleted`)
+
+`data` มี `items[]` และ `next_cursor` โดยแต่ละ item ใช้ AuditLog รูปแบบเดียวกับหัวข้อ 11 แต่จำกัดเฉพาะ resource `topic` ของฝ่ายนั้น ไม่มีประวัติผู้ใช้ รหัสผ่าน การตั้งหัวหน้าฝ่าย หรือปีการศึกษา การส่ง UUID หัวข้อต่างฝ่ายไม่เปิดเผยข้อมูล
+
+event มีผู้กระทำและเวลา; `topic.updated` ระบุชื่อ properties ใน `metadata.changed_fields` โดยไม่เก็บชื่อหัวข้อ ข้อความคำตอบ หรือป้ายช่องฟอร์ม `metadata.division_uuid` ที่บันทึกใหม่ทำให้ยังอ่านประวัติได้หลังลบหัวข้อ ประวัติเก่าที่ไม่มีรหัสฝ่ายจะแสดงเฉพาะเมื่อหัวข้อยังอยู่และยืนยันฝ่ายได้
+
+ข้อผิดพลาด: ไม่ login `401`, ไม่มีสิทธิ์ฝ่าย `403`, ไม่พบฝ่าย/ปี `404`, ไม่มีปีปัจจุบัน `409`, query ไม่ถูกต้อง `400` ฟีเจอร์นี้ใช้ schema เดิมรวมตาราง `audit_logs` โดยไม่ต้องเพิ่ม migration
+
+## 14. เครื่องมือส่วนตัวสำหรับคุณครู
+
+ใช้ session cookie เพื่อกำหนดเจ้าของข้อมูลทุกครั้ง ไม่รับ UUID ผู้ใช้เป้าหมายจาก client ความสามารถด้านบัญชีใช้ได้กับผู้ที่ login ทุกบทบาท แต่ไม่ได้ให้สิทธิ์เปลี่ยน role, username หรือสถานะบัญชี
+
+### `PATCH /me`
+
+```json
+{"prefix":"นาง","first_name":"สมหญิง","last_name":"ใจดี"}
+```
+
+ส่งอย่างน้อยหนึ่ง field; จำกัดคำนำหน้า 30 ตัวอักษร ชื่อ/นามสกุล 120 ตัวอักษร ตัดช่องว่างหัวท้าย ชื่อห้ามว่าง ส่วนคำนำหน้าและนามสกุลล้างด้วย `""` ได้ Property อื่น เช่น `is_admin`, `is_exec`, `username`, `user_uuid` ถูกปฏิเสธด้วย `400` ขนาด body ไม่เกิน 4096 bytes
+
+ตอบ `200` โดย `data` เป็น profile รูปแบบเดียวกับ `GET /me` บันทึก audit เฉพาะชื่อ fields ที่เปลี่ยน ไม่เก็บค่าชื่อใหม่
+
+### `POST /me/password`
+
+```json
+{"current_password":"old-password","new_password":"new-password"}
+```
+
+รหัสใหม่ต้องต่างจากรหัสเดิม ไม่เป็นช่องว่างล้วน และมีความยาว 8–72 UTF-8 bytes รหัสเดิมผิดตอบ `400` โดยไม่ออกจากระบบ เมื่อสำเร็จตอบ `200` แบบไม่มี data ลบทุก session รวมอุปกรณ์ปัจจุบัน และล้าง cookie ให้ frontend ไปหน้า login การเปลี่ยน hash การลบ session และ audit อยู่ใน transaction เดียวกัน ไม่บันทึกรหัสผ่านลง audit
+
+### ร่างส่วนตัว `GET/PUT/DELETE /topics/{uuid}/my-draft`
+
+อ่านร่างด้วย GET:
+
+```json
+{"status":200,"data":{"draft":{"uuid":"01900000-0000-7000-8000-000000000001","values":{},"revision":1,"updated_at":"2026-12-10T06:00:00Z"}},"message":"success"}
+```
+
+ถ้าไม่มีร่าง `data.draft` เป็น `null` ส่งร่างด้วย PUT:
+
+```json
+{"revision":0,"values":{"<field_uuid>":"คำตอบบางส่วน"}}
+```
+
+- ใช้ `revision: 0` ตอนสร้างครั้งแรก ต่อไปส่ง revision ล่าสุดจาก GET/PUT; เมื่อบันทึกสำเร็จเลขจะเพิ่ม 1 ถ้าไม่ตรงตอบ `409` ให้โหลดและตรวจร่างล่าสุดก่อนบันทึกใหม่
+- PUT แทนที่ values ของร่างทั้งชุด บันทึก field ที่ required ไม่ครบได้ แต่ค่าที่กรอกต้องถูกชนิดและอยู่ในแบบฟอร์มปัจจุบัน ขนาด request ไม่เกิน 1 MiB
+- แนบไฟล์ด้วย upload UUID รูปแบบเดียวกับ submission ไฟล์ต้องเป็นของตนและตรงหัวข้อ/ช่อง ไฟล์ staged ที่อยู่ในร่างจะไม่ถูกล้างด้วย TTL และเจ้าของเปิดผ่าน `/files/{uuid}` ได้ ผู้อื่นรวมผู้จัดการหัวข้อเปิดไฟล์ร่างไม่ได้
+- การลบไฟล์ผ่าน `/uploads/{uuid}` ขณะอยู่ในร่างตอบ `409` ต้องเอา UUID ออกจากร่างหรือทิ้งร่างก่อน
+- ร่างแยกตารางจากคำตอบจริง จึงไม่แสดงในตารางคำตอบของผู้อื่น การค้นหาคำตอบ แฟ้มสะสมงาน หรือยอดส่งงาน
+- ส่งจริงด้วย `PUT /topics/{uuid}/my-submission` พร้อม values ครบชุดตาม validation เดิม ไม่ได้ส่งอัตโนมัติเมื่อบันทึกร่าง ส่งสำเร็จล้างร่างและปลดการจองไฟล์ใน transaction เดียวกัน ถ้าส่งไม่ผ่านยังเก็บร่างไว้
+- DELETE ใช้ทิ้งร่างโดยไม่ลบ submission และปล่อยไฟล์ staged กลับสู่นโยบาย TTL ปกติ ทำซ้ำได้ หัวข้อปิดแล้วอ่าน/ทิ้งร่างได้ แต่บันทึกร่างเพิ่มหรือส่งงานไม่ได้
+- ต้องมี assignment จึงอ่าน/เขียน/ลบร่างได้ เมื่อถอด assignment ร่างและการจองไฟล์จะถูกลบตาม foreign key ไม่มีสิทธิ์เข้าถึงร่างของคนอื่นแม้มีบทบาทจัดการหัวข้อ
+
+### `GET /me/notifications`
+
+Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จากหน้าก่อน, `unread_only=true|false` คืน `data` ดังนี้:
+
+```json
+{"items":[{"uuid":"01900000-0000-7000-8000-000000000002","topic_uuid":"01900000-0000-7000-8000-000000000003","title":"รายงานประจำเดือน","kind":"due_soon","due_date":"2026-12-17","read_at":null,"created_at":"2026-12-10T06:00:00Z"}],"unread_count":1,"next_cursor":null}
+```
+
+ชนิดแจ้งเตือน: `assigned` งานที่ได้รับมอบหมาย, `deadline_changed` กำหนดส่งเปลี่ยน, `due_soon` งานที่ยังไม่ส่งและถึงกำหนดวันนี้ถึงอีก 7 วันรวมวันปลายทาง, `overdue` งานที่ยังไม่ส่งและเลยกำหนด ใช้วันตาม Asia/Bangkok
+
+การแจ้งเตือนอยู่ภายในระบบ สร้างงานที่ได้รับมอบหมายและการเตือนวันส่งเมื่ออ่าน inbox รองรับ assignment เดิมโดยไม่ต้อง backfill ล่วงหน้า และใช้ event key ป้องกันซ้ำเมื่อ refresh หรือเรียกพร้อมกัน การเปลี่ยนวันส่งบันทึกใน transaction ที่แก้หัวข้อ frontend เรียก inbox เมื่อเปิดแอปหรือ polling เพื่ออัปเดต badge
+
+รายการเรียง UUID จากใหม่ไปเก่าและแบ่งหน้าด้วย cursor `unread_count` นับทั้งหมดตามสิทธิ์ ไม่ใช่จำนวนในหน้านั้น ส่งงานแล้วหรือเปลี่ยนวันส่งจะไม่แสดง reminder เก่าที่ไม่เกี่ยวข้อง เมื่อถอด assignment จะไม่เห็นแจ้งเตือนหัวข้อนั้น
+
+ทำเครื่องหมายอ่านแล้วด้วย `POST /me/notifications/{uuid}/read` ไม่มี body ตอบ `200` แบบไม่มี data ทำซ้ำได้ การส่ง UUID ของผู้อื่นหรือ UUID ที่ไม่มีตอบ `404`
+
+### หน้าแรกและประวัติ
+
+`GET /home` เพิ่ม `my.near_due_count` เป็นจำนวนงานเปิดของตนที่ยังไม่ส่งและถึงกำหนดวันนี้ถึงอีก 7 วัน เป็นส่วนหนึ่งของ `my.counts.pending_count` ใช้ `my.pending_topics` แสดงชื่อหัวข้อและกำหนดส่ง ครูทั่วไปยังมี `overview: null`
+
+`GET /me/submissions` และ `GET /me/files.zip` เพิ่ม query `semester=1|2` และ `division=aca|bud|per|gen` ไม่ส่งคือทุกภาค/ทุกฝ่าย ใช้ร่วมกับ `year` เดิมได้ ถ้าฝ่ายไม่พบได้รายการว่างหรือ ZIP ว่าง การค้นประวัติยังรองรับ `q` เดิม ข้อมูลทั้งหมดเป็นของผู้ใช้จาก session เท่านั้น
+
+ฐานข้อมูลเดิมเพิ่มตาราง `submission_drafts`, `draft_files`, `notifications` ด้วย `go run ./cmd/migrate -personal-only` ก่อนใช้ API รุ่นนี้ คำสั่งเพิ่มเฉพาะตารางใหม่โดยไม่เรียกชุดซ่อมข้อมูล legacy ฐานข้อมูลว่างใช้ `go run ./cmd/migrate` ตามปกติ runtime role ต้องมีสิทธิ์ CRUD บนตารางใหม่ การตอบข้อมูลส่วนตัวใหม่ใช้ `Cache-Control: private, no-store`
 
 ## Flow แนะนำสำหรับ frontend
+
+### ร่าง → ส่งงานจริง
+
+1. โหลด `GET /topics/{uuid}/my-submission` เพื่ออ่านฟอร์มและคำตอบจริง และ `GET /topics/{uuid}/my-draft` เพื่อกู้ร่างส่วนตัว
+2. ถ้าไม่มีร่าง เริ่มด้วย `revision: 0`; ถ้ามีร่าง ใช้ `draft.values` และ `draft.revision` ล่าสุด
+3. อัปโหลดไฟล์ด้วย `POST /uploads` แล้วใส่ UUID ใน values ของช่องไฟล์ จากนั้น `PUT /topics/{uuid}/my-draft` พร้อม values ของร่างทั้งชุด
+4. เก็บ revision ใหม่จาก response ทุกครั้ง และรอ autosave ครั้งก่อนจบก่อนส่งครั้งถัดไป หากได้ `409` ให้โหลดร่างล่าสุดและให้ผู้ใช้ตรวจความต่างก่อนบันทึกใหม่
+5. เมื่อผู้ใช้กดส่งจริง เรียก `PUT /topics/{uuid}/my-submission` พร้อม values ครบชุด หาก validation ไม่ผ่าน ร่างเดิมยังอยู่
+6. ส่งสำเร็จแล้ว refresh สถานะงาน หน้าแรก และ inbox ร่างถูกล้างอัตโนมัติ ไฟล์ในคำตอบเปลี่ยนเป็น attached
+
+### Inbox และรหัสผ่าน
+
+- เรียก `GET /me/notifications?limit=20` เมื่อเปิดแอปหรือ polling ตามต้องการ ใช้ `unread_count` แสดง badge และส่ง `before=next_cursor` เมื่อโหลดหน้าต่อไป
+- เมื่อเปิดอ่านรายการ เรียก `POST /me/notifications/{uuid}/read` แล้ว refresh badge การอ่านไม่ต้องส่ง user UUID
+- หลัง `POST /me/password` สำเร็จ ให้ล้างข้อมูลผู้ใช้ใน state ของ frontend และกลับหน้า login เพราะทุก session ถูกยกเลิกแล้ว
+- เมื่อ request ใดได้ `401` ให้กลับไป login; `409` ของร่างต้องโหลด revision ใหม่ ส่วน `409` ของการส่งงานให้ตรวจว่าหัวข้อปิดแล้วหรือไม่
 
 ### สร้างหรือแก้หัวข้อ
 
 1. โหลด `GET /divisions` และ `GET /users`
-2. ใช้ผู้ใช้ที่ได้จาก `GET /users` เป็นตัวเลือกได้ทั้งหมด รวมทั้งหัวหน้าฝ่ายและผู้บริหาร
+2. ใช้เฉพาะผู้ใช้จาก `GET /users` ที่มี `is_topic_assignee_eligible: true` เป็นตัวเลือก รวมทั้งหัวหน้าฝ่ายและผู้บริหารที่ไม่ใช่แอดมิน
 3. ส่ง UUID ที่เลือกทั้งหมดใน `assignee_uuids` ตอน `POST /topics`
 4. หน้าแก้ไขโหลด `GET /topics/{uuid}` และตั้งค่าตัวเลือกจาก `data.topic.assignee_uuids`
 5. ตอนบันทึก `PATCH /topics/{uuid}` ให้ส่งรายชื่อฉบับเต็ม
@@ -1352,7 +1647,9 @@ async function requestJSON(path, options = {}) {
   const body = await response.json();
 
   if (!response.ok) {
-    throw new Error(body.message);
+    const error = new Error(body.message);
+    error.status = response.status;
+    throw error;
   }
 
   return body;
@@ -1379,6 +1676,6 @@ await requestJSON("/uploads/0199d6d0-bec9-7aa0-b2d8-96dc6fb50002", {
 
 การอ่าน array ใช้ `body.data` เช่น `/users`, `/years`, `/divisions` และ `/me/pending`; การอ่านรายละเอียดหัวข้อใช้ `body.data.topic` และตารางคำตอบใช้ `body.data.rows`
 
-helper นี้ใช้กับ JSON endpoints ส่วน `/files/{uuid}`, `/me/files.zip` และ import templates ให้อ่าน success response เป็นไฟล์ตาม Content-Type; ถ้า request ไม่สำเร็จให้อ่าน JSON error เพื่อแสดง `message`
+helper นี้ใช้กับ JSON endpoints ส่วน `/files/{uuid}`, `/me/files.zip`, `/executive/reports/export`, `/divisions/{code}/reports/export` และ import templates ให้อ่าน success response เป็นไฟล์ตาม Content-Type; ถ้า request ไม่สำเร็จให้อ่าน JSON error เพื่อแสดง `message`
 
 สำหรับ upload ให้ส่ง `FormData` โดยไม่กำหนด `Content-Type` เอง เพื่อให้ browser สร้าง multipart boundary ให้ถูกต้อง

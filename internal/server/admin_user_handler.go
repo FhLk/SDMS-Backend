@@ -123,7 +123,7 @@ func (h adminUserHandler) listDirectory(c fiber.Ctx) error {
 			LastName:                user.LastName,
 			FullName:                user.DisplayName(),
 			Divisions:               divisionResponses(user.Divisions),
-			IsTopicAssigneeEligible: true,
+			IsTopicAssigneeEligible: !user.IsAdmin,
 		})
 	}
 	return ResponseSuccess(c, responses)
@@ -293,6 +293,8 @@ func mapAdminUserError(err error) error {
 		return apperror.New(fiber.StatusConflict, "USERNAME_EXISTS", "Username already exists")
 	case errors.Is(err, admin.ErrUserNotFound):
 		return apperror.New(fiber.StatusNotFound, "USER_NOT_FOUND", "User not found")
+	case errors.Is(err, admin.ErrLastActiveAdmin):
+		return apperror.New(fiber.StatusConflict, "LAST_ACTIVE_ADMIN", "Cannot deactivate or remove the role of the last active administrator")
 	default:
 		return apperror.Wrap(fiber.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "Internal server error", err)
 	}

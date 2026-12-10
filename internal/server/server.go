@@ -46,6 +46,15 @@ func New(dependencies ...Dependencies) *fiber.App {
 	// /me เป็น protected route แรกที่ใช้ middleware กลาง โดย middleware จะ
 	// ตรวจ session และส่ง profile ต่อให้ handler ผ่าน request context.
 	api.Get("/me", auth.authenticate, auth.me)
+	self := selfHandler{service: deps.AccountSelf, auth: auth}
+	api.Patch("/me", auth.authenticate, self.update)
+	api.Post("/me/password", auth.authenticate, self.password)
+	teacher := teacherHandler{drafts: deps.Drafts, notifications: deps.Notifications}
+	api.Get("/me/notifications", auth.authenticate, teacher.listNotifications)
+	api.Post("/me/notifications/:uuid/read", auth.authenticate, teacher.readNotification)
+	api.Get("/topics/:uuid/my-draft", auth.authenticate, teacher.draft)
+	api.Put("/topics/:uuid/my-draft", auth.authenticate, teacher.draft)
+	api.Delete("/topics/:uuid/my-draft", auth.authenticate, teacher.draft)
 	users := adminUserHandler{service: deps.UserAdmin}
 	organization := adminOrganizationHandler{service: deps.OrganizationAdmin}
 	api.Get("/users", auth.authenticate, users.listDirectory)
@@ -71,15 +80,27 @@ func New(dependencies ...Dependencies) *fiber.App {
 	home := homeHandler{service: deps.Home}
 	api.Get("/home", auth.authenticate, home.get)
 	api.Get("/divisions/:code/stats", auth.authenticate, home.divisionStats)
+	division := divisionHandler{monitoring: deps.DivisionMonitoring, reports: deps.DivisionReports}
+	api.Get("/divisions/:code/dashboard", auth.authenticate, division.dashboard)
+	api.Get("/divisions/:code/audit-logs", auth.authenticate, division.auditLogs)
+	api.Get("/divisions/:code/reports", auth.authenticate, division.report)
+	api.Get("/divisions/:code/reports/export", auth.authenticate, division.export)
 	portfolio := portfolioHandler{service: deps.Portfolio}
 	api.Get("/me/submissions", auth.authenticate, portfolio.list)
 	api.Get("/me/files.zip", auth.authenticate, portfolio.downloadArchive)
 	search := searchHandler{service: deps.Search}
 	api.Get("/search", auth.authenticate, search.search)
+	reports := executiveHandler{service: deps.ExecutiveReports}
+	executiveRoutes := api.Group("/executive", auth.authenticate, requirePermission(authorization.CanViewExecutiveReports))
+	executiveRoutes.Get("/reports", reports.report)
+	executiveRoutes.Get("/reports/export", reports.export)
 
 	// ทุก route ใต้ /admin ใช้ authentication และ policy แอดมินชุดเดียวกัน
 	// จึงไม่ต้องตรวจบทบาทแอดมินซ้ำในแต่ละ handler.
 	adminRoutes := api.Group("/admin", auth.authenticate, requirePermission(authorization.CanManageUsers))
+	insights := adminInsightsHandler{service: deps.AdminInsights}
+	adminRoutes.Get("/overview", insights.overview)
+	adminRoutes.Get("/audit-logs", insights.auditLogs)
 	adminRoutes.Get("/users", users.list)
 	adminRoutes.Post("/users", users.create)
 	adminRoutes.Post("/users/import", users.importUsers)

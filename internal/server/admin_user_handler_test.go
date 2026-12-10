@@ -149,7 +149,6 @@ func TestAuthenticatedUserListsActivePersonnel(t *testing.T) {
 					UUIDModel: model.UUIDModel{UUID: activeUUID}, Username: "teacher.one",
 					Prefix: "นาง", FirstName: "ครู", LastName: "หนึ่ง",
 					IsExec:    true,
-					IsAdmin:   true,
 					Divisions: []model.Division{{Code: "aca", Name: "ฝ่ายวิชาการ", ShortName: "วิชาการ"}},
 				},
 				{UUIDModel: model.UUIDModel{UUID: inactiveUUID}, Username: "inactive", DeactivatedAt: &deactivatedAt},
@@ -183,6 +182,37 @@ func TestAuthenticatedUserListsActivePersonnel(t *testing.T) {
 	for _, forbidden := range []string{"username", "password_hash", "position", "is_exec", "is_admin", "is_active", "deactivated_at"} {
 		if _, exists := body[0][forbidden]; exists {
 			t.Fatalf("public directory response contains %q", forbidden)
+		}
+	}
+}
+
+func TestAdministratorIsNotEligibleForTopicAssignment(t *testing.T) {
+	users := fakeAdminUserService{
+		listActive: func(context.Context) ([]model.User, error) {
+			return []model.User{
+				{UUIDModel: model.UUIDModel{UUID: uuid.New()}, FirstName: "Admin", IsAdmin: true},
+				{UUIDModel: model.UUIDModel{UUID: uuid.New()}, FirstName: "Admin executive", IsAdmin: true, IsExec: true},
+			}, nil
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "teacher-session"})
+	res, err := adminUsersTestApp(users).Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+	var body []map[string]any
+	decodeSuccessData(t, res, &body)
+	if len(body) != 2 {
+		t.Fatalf("directory must retain administrators: %+v", body)
+	}
+	for _, user := range body {
+		if user["is_topic_assignee_eligible"] != false {
+			t.Fatalf("administrator must not be eligible: %+v", user)
 		}
 	}
 }

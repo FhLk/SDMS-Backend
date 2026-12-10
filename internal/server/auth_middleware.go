@@ -2,6 +2,7 @@ package server
 
 import (
 	"github.com/FhLk/SDMS-Backend/internal/apperror"
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -35,6 +36,7 @@ func (h authHandler) authenticate(c fiber.Ctx) error {
 	}
 
 	c.Locals(authenticatedProfileKey, profile)
+	c.SetContext(audit.WithActor(c.Context(), profile.User.UUID, profile.User.DisplayName()))
 	return c.Next()
 }
 

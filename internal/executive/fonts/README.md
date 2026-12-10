@@ -1,0 +1,1 @@
+Sarabun Regular is bundled for the Thai PDF report. Source: [Google Fonts](https://github.com/google/fonts/tree/main/ofl/sarabun), downloaded 2026-12-10. The font is distributed under the SIL Open Font License; see [OFL.txt](OFL.txt).

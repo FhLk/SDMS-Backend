@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 )
 
 func main() {
+	personalOnly := flag.Bool("personal-only", false, "Add private drafts and notifications to an existing database")
+	flag.Parse()
 	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
 
 	cfg, err := config.LoadForMigration()
@@ -35,7 +38,11 @@ func main() {
 	}()
 
 	// สร้างตารางและ seed ด้วยเวลาปัจจุบันเพื่อเลือกปีการศึกษาและภาคเรียน.
-	if err := migration.Up(db, time.Now()); err != nil {
+	migrate := func() error { return migration.Up(db, time.Now()) }
+	if *personalOnly {
+		migrate = func() error { return migration.PersonalWorkspace(db) }
+	}
+	if err := migrate(); err != nil {
 		log.Fatalf("initialize database failed: %v", err)
 	}
 

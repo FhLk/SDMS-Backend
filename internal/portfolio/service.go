@@ -44,12 +44,16 @@ func (e *ValidationError) Error() string {
 }
 
 type ListInput struct {
+	Semester *int16
+	Division string
 	UserUUID uuid.UUID
 	Year     *int16
 	Query    string
 }
 
 type ArchiveInput struct {
+	Semester *int16
+	Division string
 	UserUUID uuid.UUID
 	Year     *int16
 }
@@ -159,7 +163,7 @@ func (s *Service) List(ctx context.Context, input ListInput) (Portfolio, error) 
 
 	portfolio := Portfolio{Years: make([]YearGroup, 0)}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		rows, err := listSubmissionRows(tx, input.UserUUID, input.Year, query)
+		rows, err := listSubmissionRows(filterScope(tx, input.Semester, input.Division), input.UserUUID, input.Year, query)
 		if err != nil {
 			return err
 		}
@@ -186,7 +190,7 @@ func (s *Service) OpenArchive(ctx context.Context, input ArchiveInput) (Archive,
 		return Archive{}, ErrStorageUnavailable
 	}
 
-	files, err := listArchiveFiles(s.db.WithContext(ctx), input.UserUUID, input.Year)
+	files, err := listArchiveFiles(filterScope(s.db.WithContext(ctx), input.Semester, input.Division), input.UserUUID, input.Year)
 	if err != nil {
 		return Archive{}, err
 	}
@@ -202,6 +206,9 @@ func (s *Service) OpenArchive(ctx context.Context, input ArchiveInput) (Archive,
 }
 
 func validateListInput(input ListInput) (string, error) {
+	if err := validateScope(input.Semester, input.Division); err != nil {
+		return "", err
+	}
 	if input.UserUUID == uuid.Nil {
 		return "", ErrInvalidUser
 	}
@@ -216,6 +223,9 @@ func validateListInput(input ListInput) (string, error) {
 }
 
 func validateArchiveInput(input ArchiveInput) error {
+	if err := validateScope(input.Semester, input.Division); err != nil {
+		return err
+	}
 	if input.UserUUID == uuid.Nil {
 		return ErrInvalidUser
 	}
@@ -227,6 +237,25 @@ func validateYear(year *int16) error {
 		return &ValidationError{Field: "year", Message: "academic year must be between 2400 and 3000"}
 	}
 	return nil
+}
+
+func validateScope(semester *int16, division string) error {
+	if semester != nil && *semester != 1 && *semester != 2 {
+		return &ValidationError{Field: "semester", Message: "semester must be 1 or 2"}
+	}
+	if len(strings.TrimSpace(division)) > 8 {
+		return &ValidationError{Field: "division", Message: "division must not exceed 8 bytes"}
+	}
+	return nil
+}
+func filterScope(db *gorm.DB, semester *int16, division string) *gorm.DB {
+	if semester != nil {
+		db = db.Where("topics.semester=?", *semester)
+	}
+	if division = strings.ToLower(strings.TrimSpace(division)); division != "" {
+		db = db.Where("divisions.code=?", division)
+	}
+	return db
 }
 
 func listSubmissionRows(db *gorm.DB, userUUID uuid.UUID, year *int16, search string) ([]submissionRow, error) {

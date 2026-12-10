@@ -81,7 +81,7 @@ func (s *Service) ListTopicTable(ctx context.Context, topicUUID uuid.UUID, profi
 }
 
 // ListPendingNames คืนผู้ใช้ใน snapshot ที่ยังไม่มี submission และอนุญาตเฉพาะ
-// ผู้ที่แก้หัวข้อนั้นได้ตาม policy กลางของระบบ.
+// ผู้บริหารหรือผู้ที่แก้หัวข้อนั้นได้ตาม policy กลางของระบบ.
 func (s *Service) ListPendingNames(ctx context.Context, topicUUID uuid.UUID, profile auth.Profile) ([]model.User, error) {
 	if topicUUID == uuid.Nil {
 		return nil, &ValidationError{Fields: []FieldViolation{{Field: "topic_uuid", Message: "topic UUID is required"}}}
@@ -96,7 +96,7 @@ func (s *Service) ListPendingNames(ctx context.Context, topicUUID uuid.UUID, pro
 		if err != nil {
 			return err
 		}
-		if !authorization.CanEditTopic(profile, topic) {
+		if !authorization.CanViewPendingNames(profile, topic) {
 			return ErrForbidden
 		}
 		if err := tx.Table("accounts").
@@ -104,6 +104,7 @@ func (s *Service) ListPendingNames(ctx context.Context, topicUUID uuid.UUID, pro
 			Joins("JOIN topic_assignees ON topic_assignees.user_uuid = accounts.uuid AND topic_assignees.topic_uuid = ?", topic.UUID).
 			Joins("LEFT JOIN submissions ON submissions.topic_uuid = topic_assignees.topic_uuid AND submissions.user_uuid = topic_assignees.user_uuid").
 			Where("submissions.uuid IS NULL").
+			Where("accounts.is_admin = ?", false).
 			Order("accounts.first_name, accounts.last_name, accounts.username, accounts.uuid").
 			Find(&users).Error; err != nil {
 			return fmt.Errorf("list pending submission names: %w", err)

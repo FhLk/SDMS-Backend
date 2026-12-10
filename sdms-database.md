@@ -9,20 +9,36 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 | ใช้กับ issue | BE-02 สร้างตาราง + ข้อมูลเริ่มต้น |
 | ต้นแบบอ้างอิง | [SDMS Web App](https://claude.ai/artifact/6j9Vof6oUJjZNQWMWueyp2) |
 
-**10** ตาราง · **16** ความสัมพันธ์ (FK) · **7** กติกาที่ฐานข้อมูลคุมให้ · **6** ชนิดช่องในฟอร์ม
+**13** ตาราง · **6** ชนิดช่องในฟอร์ม
 
 > initializer สร้าง schema จาก GORM models บนฐานข้อมูลว่างและรันซ้ำได้โดยไม่สร้างข้อมูลตั้งต้นซ้ำ
 
 ## 1. ข้อตกลง
 
+ตาราง `audit_logs` เก็บประวัติการแก้ผู้ใช้ สิทธิ์ หัวหน้าฝ่าย ปีการศึกษา และหัวข้อ โดยบันทึกใน transaction เดียวกับข้อมูลที่เปลี่ยน ประกอบด้วย `uuid` (UUIDv7), `actor_uuid` (nullable UUID), `actor_name` (varchar 300), `action` (varchar 64), `resource` (varchar 32), `target_uuid` (nullable UUID), `metadata` (JSONB) และ `created_at` (timestamptz)
+
+ไม่มี foreign key ของ actor/target เพื่อรักษาประวัติหลังลบทรัพยากร ใช้ composite indexes `(actor_uuid, uuid)`, `(action, uuid)`, `(target_uuid, uuid)` สำหรับตัวกรองและ cursor pagination ไม่มี API แก้หรือลบประวัติ และ runtime role ต้องมีสิทธิ์ `SELECT, INSERT` บนตารางนี้
+
 - ทุกตารางอยู่ใน schema `sdms` (ตั้งด้วย `DB_SCHEMA`) และแอปตรวจตอนเริ่มว่า `current_schema()` ตรงกับค่าดังกล่าว
 - ชื่อตารางและคอลัมน์เป็น snake_case ตารางเป็นพหูพจน์ ตามค่าเริ่มต้นของ GORM จึงไม่ต้องตั้ง `TableName()`
-- ทุกตารางใช้ `uuid` ชนิด PostgreSQL `uuid` เป็น primary key โดยแอปสร้าง UUIDv7 ที่เรียงตามเวลา
+- ตารางหลักใช้ `uuid` ชนิด PostgreSQL `uuid` เป็น primary key โดยแอปสร้าง UUIDv7 ที่เรียงตามเวลา; `draft_files` ใช้ `file_uuid` เป็น primary key และ foreign key
 - ค่าธรรมชาติ `divisions.code`, `academic_years.year` และ `sessions.token_hash` ยังคงเป็น unique business key
 - เวลาเก็บเป็น `timestamptz` ส่วน "วันนี้" และการตัดสินว่าส่งช้าคิดตามเวลาไทย (`Asia/Bangkok`)
 - ปีการศึกษาเก็บเป็น พ.ศ. (`2569`) ส่วน `due_date` เก็บเป็น `date` แบบ ค.ศ. แล้วแปลงเป็น พ.ศ. ตอนแสดง
 - ไม่ลบบุคลากรจริง ใช้ `deactivated_at` และไม่ embed `gorm.Model` เพราะระบบนี้ไม่ใช้ `deleted_at`
 - ตัวไฟล์อยู่ใน Cloudflare R2 หรือ local filesystem ฐานข้อมูลเก็บ object key และข้อมูลของไฟล์
+
+### ตารางส่วนตัวสำหรับครู
+
+| ตาราง | ข้อมูลและข้อกำหนด |
+|---|---|
+| `submission_drafts` | UUIDv7, assignment UUID (unique, FK cascade), topic/user UUID (unique คู่), values JSONB, revision > 0, updated_at; user UUID มี index |
+| `draft_files` | file UUID เป็น PK/FK cascade, draft UUID เป็น FK cascade พร้อม index; ป้องกันไฟล์ staged ที่อ้างในร่างจาก TTL cleanup |
+| `notifications` | UUIDv7, user/topic UUID (FK cascade), event_key, kind, due_date, read_at, created_at; unique `(user_uuid,event_key)` และ index `(user_uuid,uuid)`/topic UUID |
+
+ร่างไม่เป็น submission และไม่นำไปรวมยอดส่งงาน ถอด assignment แล้วร่างและการจองไฟล์ถูกลบตาม FK แจ้งเตือนชนิด assigned/deadline_changed/due_soon/overdue จำกัดตามเจ้าของและ assignment ปัจจุบัน
+
+ฐานข้อมูลเดิมเพิ่มเฉพาะสามตารางด้วย `go run ./cmd/migrate -personal-only` ตารางส่วนตัวเพิกถอนสิทธิ์ของ PUBLIC และ Supabase anon/authenticated เพื่อให้เข้าผ่าน API ที่ตรวจ session ของแอป runtime role ที่แยกจากเจ้าของต้องได้รับสิทธิ์ CRUD โดยผู้ดูแลฐานข้อมูล
 
 ## 2. ER diagram
 
@@ -696,7 +712,7 @@ func Migrate(db *gorm.DB) error {
 
 | Issue | ปรับ |
 | --- | --- |
-| BE-02 | รายการตารางเพิ่ม `topic_assignees`, `sessions` และเลิกใช้ `user_divisions` (รวม 9 ตาราง) |
+| BE-02 | รายการตารางเพิ่ม `topic_assignees`, `sessions`, `audit_logs`, `submission_drafts`, `draft_files`, `notifications` และเลิกใช้ `user_divisions` (รวม 13 ตาราง) |
 | BE-05 | ปิดใช้งานหรือตั้งรหัสใหม่ → ลบแถวใน `sessions` ของคนนั้น · แนะนำให้ลบออกจาก `topic_assignees` ของหัวข้อที่ยังเปิดและยังไม่ส่ง |
 | BE-08 | สร้างหัวข้อ + ช่อง + `topic_assignees` ใน transaction เดียว |
 | BE-10, BE-13, BE-15 | y และแถวในตารางคำตอบนับจาก snapshot ใน `topic_assignees` |

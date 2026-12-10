@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -18,6 +19,7 @@ import (
 var (
 	ErrUserNotFound     = errors.New("user not found")
 	ErrDivisionNotFound = errors.New("division not found")
+	ErrLastActiveAdmin  = errors.New("cannot remove the last active administrator")
 )
 
 // ValidationError ระบุ field ที่ไม่ผ่าน validation เพื่อให้ HTTP layer
@@ -141,7 +143,9 @@ func (s *UserService) CreateUser(ctx context.Context, input CreateUserInput) (mo
 			return err
 		}
 		created = loaded
-		return nil
+		return audit.Record(tx, "user.created", "user", user.UUID, map[string]any{
+			"is_admin": user.IsAdmin, "is_exec": user.IsExec,
+		})
 	})
 	if err != nil {
 		return model.User{}, err
@@ -150,8 +154,8 @@ func (s *UserService) CreateUser(ctx context.Context, input CreateUserInput) (mo
 }
 
 // UpdateUser แก้เฉพาะ field ที่ส่งมาและคงข้อมูลอื่นไว้ตาม semantics ของ PATCH.
-// การปิดบัญชีจะยกเลิก session และเอาผู้ใช้ออกจากหัวข้อเปิดที่ยังไม่ได้ส่ง
-// แต่ไม่ลบ submission เดิมหรือ assignment ที่มี submission แล้ว.
+// การปิดบัญชีจะยกเลิก session ส่วนการปิดบัญชีหรือแต่งตั้งเป็นแอดมินจะเอาผู้ใช้
+// ออกจากหัวข้อเปิดที่ยังไม่ได้ส่ง แต่ไม่ลบ submission หรือ assignment ที่ส่งแล้ว.
 func (s *UserService) UpdateUser(ctx context.Context, userUUID uuid.UUID, input UpdateUserInput) (model.User, error) {
 	input = normalizeUpdateUserInput(input)
 	if err := validateUpdateUserInput(input); err != nil {
@@ -160,8 +164,26 @@ func (s *UserService) UpdateUser(ctx context.Context, userUUID uuid.UUID, input 
 
 	var updated model.User
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := findUser(tx, userUUID, true); err != nil {
+		// Serialize role/activation changes before taking a target row lock.
+		// Locking only the target allows two admins to remove each other.
+		if input.IsAdmin != nil || input.IsActive != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('sdms.active_admins'))").Error; err != nil {
+				return fmt.Errorf("lock administrator changes: %w", err)
+			}
+		}
+		current, err := findUser(tx, userUUID, true)
+		if err != nil {
 			return err
+		}
+		removesAdmin := (input.IsAdmin != nil && !*input.IsAdmin) || (input.IsActive != nil && !*input.IsActive)
+		if current.IsAdmin && current.DeactivatedAt == nil && removesAdmin {
+			var remaining int64
+			if err := tx.Model(&model.User{}).Where("is_admin AND deactivated_at IS NULL AND uuid <> ?", userUUID).Count(&remaining).Error; err != nil {
+				return fmt.Errorf("count remaining active administrators: %w", err)
+			}
+			if remaining == 0 {
+				return ErrLastActiveAdmin
+			}
 		}
 
 		updates := make(map[string]any)
@@ -210,6 +232,8 @@ func (s *UserService) UpdateUser(ctx context.Context, userUUID uuid.UUID, input 
 			if err := revokeUserSessions(tx, userUUID); err != nil {
 				return err
 			}
+		}
+		if (input.IsActive != nil && !*input.IsActive) || (input.IsAdmin != nil && *input.IsAdmin) {
 			if err := removeOpenUnsubmittedAssignments(tx, userUUID); err != nil {
 				return err
 			}
@@ -220,7 +244,10 @@ func (s *UserService) UpdateUser(ctx context.Context, userUUID uuid.UUID, input 
 			return err
 		}
 		updated = loaded
-		return nil
+		return audit.Record(tx, "user.updated", "user", userUUID, map[string]any{
+			"changes":        updates,
+			"previous_roles": map[string]any{"is_admin": current.IsAdmin, "is_exec": current.IsExec, "is_active": current.DeactivatedAt == nil},
+		})
 	})
 	if err != nil {
 		return model.User{}, err
@@ -247,7 +274,10 @@ func (s *UserService) ResetPassword(ctx context.Context, userUUID uuid.UUID, pas
 			Update("password_hash", string(passwordHash)).Error; err != nil {
 			return fmt.Errorf("update user password: %w", err)
 		}
-		return revokeUserSessions(tx, userUUID)
+		if err := revokeUserSessions(tx, userUUID); err != nil {
+			return err
+		}
+		return audit.Record(tx, "user.password_reset", "user", userUUID, nil)
 	})
 }
 

@@ -13,7 +13,10 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/FhLk/SDMS-Backend/internal/database"
+	"github.com/FhLk/SDMS-Backend/internal/division"
+	"github.com/FhLk/SDMS-Backend/internal/executive"
 	"github.com/FhLk/SDMS-Backend/internal/home"
+	"github.com/FhLk/SDMS-Backend/internal/notification"
 	"github.com/FhLk/SDMS-Backend/internal/portfolio"
 	"github.com/FhLk/SDMS-Backend/internal/search"
 	"github.com/FhLk/SDMS-Backend/internal/server"
@@ -72,16 +75,23 @@ func main() {
 	portfolioService := portfolio.NewService(db, objectStore)
 	searchService := search.NewService(db)
 	app := server.New(server.Dependencies{
-		Auth:              authService,
-		AuthConfig:        cfg.Auth,
-		UserAdmin:         userAdminService,
-		OrganizationAdmin: organizationAdminService,
-		Topics:            topicService,
-		Uploads:           uploadService,
-		Submissions:       submissionService,
-		Home:              homeService,
-		Portfolio:         portfolioService,
-		Search:            searchService,
+		Auth:               authService,
+		AccountSelf:        authService,
+		Drafts:             submissionService,
+		Notifications:      notification.NewService(db),
+		AuthConfig:         cfg.Auth,
+		UserAdmin:          userAdminService,
+		OrganizationAdmin:  organizationAdminService,
+		AdminInsights:      admin.NewInsightsService(db),
+		ExecutiveReports:   executive.NewService(db),
+		DivisionReports:    executive.NewService(db),
+		DivisionMonitoring: division.NewService(db),
+		Topics:             topicService,
+		Uploads:            uploadService,
+		Submissions:        submissionService,
+		Home:               homeService,
+		Portfolio:          portfolioService,
+		Search:             searchService,
 	})
 	// เริ่มกวาดทันทีหนึ่งครั้ง แล้วทำซ้ำตาม interval โดย error รอบหนึ่งไม่หยุด HTTP server.
 	go runUploadCleanup(runtimeContext, uploadService, cfg.Uploads.CleanupInterval)

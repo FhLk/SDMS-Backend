@@ -33,6 +33,7 @@ var (
 	ErrFileNotFound  = errors.New("uploaded file not found")
 	ErrFileForbidden = errors.New("uploaded file belongs to another user")
 	ErrFileAttached  = errors.New("attached file cannot be deleted from upload endpoint")
+	ErrFileInDraft   = errors.New("remove file from its draft before deleting it")
 	ErrFileTooLarge  = errors.New("uploaded file exceeds 50 MiB")
 	ErrFileEmpty     = errors.New("uploaded file is empty")
 	ErrInvalidUpload = errors.New("invalid upload input")
@@ -149,6 +150,13 @@ func (s *Service) Delete(ctx context.Context, fileUUID, userUUID uuid.UUID) erro
 		case model.FileAttached:
 			return ErrFileAttached
 		case model.FileStaged:
+			var reserved int64
+			if err := tx.Model(&model.DraftFile{}).Where("file_uuid = ?", file.UUID).Count(&reserved).Error; err != nil {
+				return err
+			}
+			if reserved > 0 {
+				return ErrFileInDraft
+			}
 			if err := s.store.Trash(ctx, file.ObjectKey); err != nil {
 				return err
 			}
@@ -186,6 +194,7 @@ func (s *Service) cleanupOne(ctx context.Context, cutoff time.Time) (bool, error
 		var file model.File
 		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ? AND created_at < ?", model.FileStaged, cutoff).
+			Where("NOT EXISTS (SELECT 1 FROM draft_files d WHERE d.file_uuid = files.uuid)").
 			Order("created_at, uuid").Limit(1).Find(&file)
 		if query.Error != nil {
 			return fmt.Errorf("find expired staged upload: %w", query.Error)
@@ -262,6 +271,7 @@ func validateTarget(db *gorm.DB, topicUUID, fieldUUID, userUUID uuid.UUID, lock 
 	var assigneeCount int64
 	if err := db.Model(&model.TopicAssignee{}).
 		Where("topic_uuid = ? AND user_uuid = ?", topicUUID, userUUID).
+		Where("user_uuid IN (?)", db.Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
 		Count(&assigneeCount).Error; err != nil {
 		return fmt.Errorf("validate upload assignee: %w", err)
 	}

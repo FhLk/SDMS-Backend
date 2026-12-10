@@ -61,7 +61,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("set division head: %v", err)
 	}
 	var activeAccountCount int64
-	if err := tx.Model(&model.User{}).Where("deactivated_at IS NULL").Count(&activeAccountCount).Error; err != nil {
+	if err := tx.Model(&model.User{}).Where("deactivated_at IS NULL AND NOT is_admin").Count(&activeAccountCount).Error; err != nil {
 		t.Fatalf("count active accounts: %v", err)
 	}
 
@@ -114,12 +114,14 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("list assignee UUIDs: %v", err)
 	}
 	wantAssignees := map[uuid.UUID]bool{
-		users[0].UUID: false,
 		users[1].UUID: false,
 		users[2].UUID: false,
 		users[4].UUID: false,
 	}
 	for _, userUUID := range assigneeUUIDs {
+		if userUUID == users[0].UUID {
+			t.Fatal("administrator must not be assigned automatically")
+		}
 		if _, expected := wantAssignees[userUUID]; expected {
 			wantAssignees[userUUID] = true
 		}

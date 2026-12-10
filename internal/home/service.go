@@ -70,6 +70,7 @@ type DivisionSummary struct {
 }
 
 type Personal struct {
+	NearDueCount      int64
 	Counts            Counts
 	PendingTopics     []PendingTopic
 	RecentSubmissions []RecentSubmission
@@ -77,6 +78,7 @@ type Personal struct {
 }
 
 type Overview struct {
+	Scope     string
 	School    Counts
 	Divisions []DivisionSummary
 }
@@ -146,16 +148,24 @@ func (s *Service) Get(ctx context.Context, profile auth.Profile) (Dashboard, err
 		}
 		dashboard.Personal = buildPersonal(assignments, divisions, now)
 
-		// หน้าแรกเปิดเผยภาพรวมแบบ aggregate ให้หัวหน้าฝ่ายและผู้บริหารตาม requirement
-		// แต่ endpoint เจาะฝ่ายยังคงตรวจ CanViewDivisionStats แยกต่างหาก.
 		if profile.User.IsExec || len(profile.HeadDivisions) > 0 {
-			summaries, err := listDivisionSummaries(tx, divisions, now)
+			visible := make([]model.Division, 0, len(divisions))
+			for _, division := range divisions {
+				if authorization.CanViewDivisionStats(profile, division.UUID) {
+					visible = append(visible, division)
+				}
+			}
+			summaries, err := listDivisionSummaries(tx, visible, now)
 			if err != nil {
 				return err
 			}
 			dashboard.Overview = &Overview{
+				Scope:     "division",
 				School:    sumDivisionCounts(summaries),
 				Divisions: summaries,
+			}
+			if profile.User.IsExec {
+				dashboard.Overview.Scope = "school"
 			}
 		}
 		return nil
@@ -234,6 +244,8 @@ func listAssignments(db *gorm.DB, userUUID uuid.UUID) ([]assignmentRow, error) {
 		Joins("JOIN divisions ON divisions.uuid = topics.division_uuid").
 		Joins("JOIN academic_years ON academic_years.uuid = topics.academic_year_uuid").
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = assigned.topic_uuid AND submissions.user_uuid = assigned.user_uuid").
+		Joins("JOIN accounts ON accounts.uuid = assigned.user_uuid").
+		Where("NOT accounts.is_admin OR submissions.uuid IS NOT NULL").
 		Where("assigned.user_uuid = ?", userUUID).
 		Order("topics.due_date, topics.created_at, topics.uuid").
 		Scan(&rows).Error
@@ -298,6 +310,9 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 			}
 		} else {
 			personal.Counts.PendingCount++
+			if !afterDueDate(row.DueDate, now.In(bangkokLocation).AddDate(0, 0, 7)) {
+				personal.NearDueCount++
+			}
 			if exists {
 				personal.Divisions[divisionIndex].Counts.PendingCount++
 			}
@@ -327,6 +342,10 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 }
 
 func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Time) ([]DivisionSummary, error) {
+	ids := make([]uuid.UUID, 0, len(divisions))
+	for _, division := range divisions {
+		ids = append(ids, division.UUID)
+	}
 	rows := make([]aggregateRow, 0)
 	today := now.In(bangkokLocation).Format("2006-01-02")
 	err := db.Table("divisions").
@@ -340,6 +359,7 @@ func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Tim
 		Joins("LEFT JOIN topics ON topics.division_uuid = divisions.uuid AND topics.is_open = ?", true).
 		Joins("LEFT JOIN topic_assignees AS assigned ON assigned.topic_uuid = topics.uuid").
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = assigned.topic_uuid AND submissions.user_uuid = assigned.user_uuid").
+		Where("divisions.uuid IN ?", ids).
 		Group("divisions.uuid").
 		Scan(&rows).Error
 	if err != nil {
