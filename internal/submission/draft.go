@@ -19,30 +19,30 @@ type DraftInput struct {
 	Revision int64
 }
 type Draft struct {
-	UUID      uuid.UUID       `json:"uuid"`
+	ID        uuid.UUID       `json:"draft_id" gorm:"column:uuid"`
 	Values    json.RawMessage `json:"values"`
 	Revision  int64           `json:"revision"`
 	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 func publicDraft(value model.SubmissionDraft) *Draft {
-	return &Draft{value.UUID, json.RawMessage(value.Values), value.Revision, value.UpdatedAt}
+	return &Draft{value.ID, json.RawMessage(value.Values), value.Revision, value.UpdatedAt}
 }
 
-func (s *Service) GetDraft(ctx context.Context, topicUUID, userUUID uuid.UUID) (*Draft, error) {
-	if err := validateIdentity(topicUUID, userUUID); err != nil {
+func (s *Service) GetDraft(ctx context.Context, topicID, userID uuid.UUID) (*Draft, error) {
+	if err := validateIdentity(topicID, userID); err != nil {
 		return nil, err
 	}
 	var result *Draft
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := loadSubmissionTopic(tx, topicUUID, true); err != nil {
+		if _, err := loadSubmissionTopic(tx, topicID, true); err != nil {
 			return err
 		}
-		if err := ensureAssigned(tx, topicUUID, userUUID, true); err != nil {
+		if err := ensureAssigned(tx, topicID, userID, true); err != nil {
 			return err
 		}
 		var value model.SubmissionDraft
-		if err := tx.Where("topic_uuid=? AND user_uuid=?", topicUUID, userUUID).Take(&value).Error; err != nil {
+		if err := tx.Where("topic_uuid=? AND user_uuid=?", topicID, userID).Take(&value).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
 			}
@@ -57,7 +57,7 @@ func (s *Service) GetDraft(ctx context.Context, topicUUID, userUUID uuid.UUID) (
 // SaveDraft allows incomplete required fields, validates supplied values/files,
 // and uses a revision check so a stale tab cannot overwrite a newer draft.
 func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, error) {
-	if err := validateIdentity(input.TopicUUID, input.UserUUID); err != nil {
+	if err := validateIdentity(input.TopicID, input.UserID); err != nil {
 		return nil, err
 	}
 	if input.Values == nil || input.Revision < 0 {
@@ -65,18 +65,18 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 	}
 	var result *Draft
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		topic, err := loadSubmissionTopic(tx, input.TopicUUID, true)
+		topic, err := loadSubmissionTopic(tx, input.TopicID, true)
 		if err != nil {
 			return err
 		}
 		if !topic.IsOpen {
 			return ErrTopicClosed
 		}
-		if err := ensureAssigned(tx, input.TopicUUID, input.UserUUID, true); err != nil {
+		if err := ensureAssigned(tx, input.TopicID, input.UserID, true); err != nil {
 			return err
 		}
 		var current model.SubmissionDraft
-		err = tx.Where("topic_uuid=? AND user_uuid=?", input.TopicUUID, input.UserUUID).Take(&current).Error
+		err = tx.Where("topic_uuid=? AND user_uuid=?", input.TopicID, input.UserID).Take(&current).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
@@ -88,7 +88,7 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 			fields[i].Required = false
 		}
 		values, refs, violations := normalizeSubmissionValues(input.Values, fields)
-		existing, err := findSubmission(tx, input.TopicUUID, input.UserUUID, true)
+		existing, err := findSubmission(tx, input.TopicID, input.UserID, true)
 		if err != nil {
 			return err
 		}
@@ -104,12 +104,12 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 		if err != nil {
 			return err
 		}
-		if current.UUID == uuid.Nil {
+		if current.ID == uuid.Nil {
 			var assignment model.TopicAssignee
-			if err := tx.Where("topic_uuid=? AND user_uuid=?", input.TopicUUID, input.UserUUID).Take(&assignment).Error; err != nil {
+			if err := tx.Where("topic_uuid=? AND user_uuid=?", input.TopicID, input.UserID).Take(&assignment).Error; err != nil {
 				return err
 			}
-			current = model.SubmissionDraft{AssignmentUUID: assignment.UUID, TopicUUID: input.TopicUUID, UserUUID: input.UserUUID, Values: datatypes.JSON(encoded), Revision: 1, UpdatedAt: s.currentTime().UTC()}
+			current = model.SubmissionDraft{AssignmentID: assignment.ID, TopicID: input.TopicID, UserID: input.UserID, Values: datatypes.JSON(encoded), Revision: 1, UpdatedAt: s.currentTime().UTC()}
 			if err := tx.Create(&current).Error; err != nil {
 				return err
 			}
@@ -121,16 +121,16 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 				return err
 			}
 		}
-		if err := tx.Where("draft_uuid=?", current.UUID).Delete(&model.DraftFile{}).Error; err != nil {
+		if err := tx.Where("draft_uuid=?", current.ID).Delete(&model.DraftFile{}).Error; err != nil {
 			return err
 		}
 		for _, ref := range refs {
 			var file model.File
-			if err := tx.Select("uuid", "status").Where("uuid=?", ref.UUID).Take(&file).Error; err != nil {
+			if err := tx.Select("uuid", "status").Where("uuid=?", ref.ID).Take(&file).Error; err != nil {
 				return err
 			}
 			if file.Status == model.FileStaged {
-				if err := tx.Create(&model.DraftFile{FileUUID: ref.UUID, DraftUUID: current.UUID}).Error; err != nil {
+				if err := tx.Create(&model.DraftFile{FileID: ref.ID, DraftID: current.ID}).Error; err != nil {
 					return err
 				}
 			}
@@ -144,17 +144,17 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 	return result, nil
 }
 
-func (s *Service) DeleteDraft(ctx context.Context, topicUUID, userUUID uuid.UUID) error {
-	if err := validateIdentity(topicUUID, userUUID); err != nil {
+func (s *Service) DeleteDraft(ctx context.Context, topicID, userID uuid.UUID) error {
+	if err := validateIdentity(topicID, userID); err != nil {
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := loadSubmissionTopic(tx, topicUUID, true); err != nil {
+		if _, err := loadSubmissionTopic(tx, topicID, true); err != nil {
 			return err
 		}
-		if err := ensureAssigned(tx, topicUUID, userUUID, true); err != nil {
+		if err := ensureAssigned(tx, topicID, userID, true); err != nil {
 			return err
 		}
-		return tx.Where("topic_uuid=? AND user_uuid=?", topicUUID, userUUID).Delete(&model.SubmissionDraft{}).Error
+		return tx.Where("topic_uuid=? AND user_uuid=?", topicID, userID).Delete(&model.SubmissionDraft{}).Error
 	})
 }

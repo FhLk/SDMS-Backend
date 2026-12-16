@@ -26,44 +26,44 @@ type TopicTable struct {
 }
 
 type TopicTableRow struct {
-	User           model.User
-	SubmissionUUID *uuid.UUID
-	Values         datatypes.JSON
-	Files          []model.File
-	Status         string
-	SubmittedAt    *time.Time
-	UpdatedAt      *time.Time
+	User         model.User
+	SubmissionID *uuid.UUID `gorm:"column:submission_uuid"`
+	Values       datatypes.JSON
+	Files        []model.File
+	Status       string
+	SubmittedAt  *time.Time
+	UpdatedAt    *time.Time
 }
 
 type topicTableDatabaseRow struct {
-	UserUUID       uuid.UUID
-	Username       string
-	Prefix         string
-	FirstName      string
-	LastName       string
-	SubmissionUUID *uuid.UUID
-	Values         datatypes.JSON
-	SubmittedAt    *time.Time
-	UpdatedAt      *time.Time
+	UserID       uuid.UUID `gorm:"column:user_uuid"`
+	Username     string
+	Prefix       string
+	FirstName    string
+	LastName     string
+	SubmissionID *uuid.UUID `gorm:"column:submission_uuid"`
+	Values       datatypes.JSON
+	SubmittedAt  *time.Time
+	UpdatedAt    *time.Time
 }
 
 // ListTopicTable คืนหนึ่งแถวต่อ snapshot ผู้ต้องส่ง และจำกัด scope ของหัวข้อลับ
 // ใน transaction เดียวกับ query เพื่อไม่ให้การเปลี่ยนสิทธิ์ระหว่าง request ทำข้อมูลรั่ว.
-func (s *Service) ListTopicTable(ctx context.Context, topicUUID uuid.UUID, profile auth.Profile, statusFilter string) (TopicTable, error) {
-	if topicUUID == uuid.Nil {
-		return TopicTable{}, &ValidationError{Fields: []FieldViolation{{Field: "topic_uuid", Message: "topic UUID is required"}}}
+func (s *Service) ListTopicTable(ctx context.Context, topicID uuid.UUID, profile auth.Profile, statusFilter string) (TopicTable, error) {
+	if topicID == uuid.Nil {
+		return TopicTable{}, &ValidationError{Fields: []FieldViolation{{Field: "topic_id", Message: "topic UUID is required"}}}
 	}
 	statusFilter = strings.ToLower(strings.TrimSpace(statusFilter))
 	if statusFilter != "" && statusFilter != "done" && statusFilter != "pending" {
 		return TopicTable{}, &ValidationError{Fields: []FieldViolation{{Field: "status", Message: "status must be done or pending"}}}
 	}
-	if profile.User.UUID == uuid.Nil {
+	if profile.User.ID == uuid.Nil {
 		return TopicTable{}, ErrForbidden
 	}
 
 	var result TopicTable
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		topic, err := loadSubmissionTopic(tx, topicUUID, true)
+		topic, err := loadSubmissionTopic(tx, topicID, true)
 		if err != nil {
 			return err
 		}
@@ -82,17 +82,17 @@ func (s *Service) ListTopicTable(ctx context.Context, topicUUID uuid.UUID, profi
 
 // ListPendingNames คืนผู้ใช้ใน snapshot ที่ยังไม่มี submission และอนุญาตเฉพาะ
 // ผู้บริหารหรือผู้ที่แก้หัวข้อนั้นได้ตาม policy กลางของระบบ.
-func (s *Service) ListPendingNames(ctx context.Context, topicUUID uuid.UUID, profile auth.Profile) ([]model.User, error) {
-	if topicUUID == uuid.Nil {
-		return nil, &ValidationError{Fields: []FieldViolation{{Field: "topic_uuid", Message: "topic UUID is required"}}}
+func (s *Service) ListPendingNames(ctx context.Context, topicID uuid.UUID, profile auth.Profile) ([]model.User, error) {
+	if topicID == uuid.Nil {
+		return nil, &ValidationError{Fields: []FieldViolation{{Field: "topic_id", Message: "topic UUID is required"}}}
 	}
-	if profile.User.UUID == uuid.Nil {
+	if profile.User.ID == uuid.Nil {
 		return nil, ErrForbidden
 	}
 
 	users := make([]model.User, 0)
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		topic, err := loadSubmissionTopic(tx, topicUUID, true)
+		topic, err := loadSubmissionTopic(tx, topicID, true)
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ func (s *Service) ListPendingNames(ctx context.Context, topicUUID uuid.UUID, pro
 		}
 		if err := tx.Table("accounts").
 			Select("accounts.*").
-			Joins("JOIN topic_assignees ON topic_assignees.user_uuid = accounts.uuid AND topic_assignees.topic_uuid = ?", topic.UUID).
+			Joins("JOIN topic_assignees ON topic_assignees.user_uuid = accounts.uuid AND topic_assignees.topic_uuid = ?", topic.ID).
 			Joins("LEFT JOIN submissions ON submissions.topic_uuid = topic_assignees.topic_uuid AND submissions.user_uuid = topic_assignees.user_uuid").
 			Where("submissions.uuid IS NULL").
 			Where("accounts.is_admin = ?", false).
@@ -132,9 +132,9 @@ func queryTopicTableRows(db *gorm.DB, topic model.Topic, profile auth.Profile, s
 			submissions.updated_at`).
 		Joins("JOIN accounts ON accounts.uuid = topic_assignees.user_uuid").
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = topic_assignees.topic_uuid AND submissions.user_uuid = topic_assignees.user_uuid").
-		Where("topic_assignees.topic_uuid = ?", topic.UUID)
+		Where("topic_assignees.topic_uuid = ?", topic.ID)
 	if topic.IsSecret && !authorization.CanViewAllTopicSubmissions(profile, topic) {
-		query = query.Where("topic_assignees.user_uuid = ?", profile.User.UUID)
+		query = query.Where("topic_assignees.user_uuid = ?", profile.User.ID)
 	}
 	switch statusFilter {
 	case "done":
@@ -157,54 +157,54 @@ func queryTopicTableRows(db *gorm.DB, topic model.Topic, profile auth.Profile, s
 			return nil, err
 		}
 		files := make([]model.File, 0)
-		if row.SubmissionUUID != nil {
-			files = filesBySubmission[*row.SubmissionUUID]
+		if row.SubmissionID != nil {
+			files = filesBySubmission[*row.SubmissionID]
 			if files == nil {
 				files = make([]model.File, 0)
 			}
 		}
 		rows = append(rows, TopicTableRow{
 			User: model.User{
-				UUIDModel: model.UUIDModel{UUID: row.UserUUID},
+				IDModel:   model.IDModel{ID: row.UserID},
 				Username:  row.Username,
 				Prefix:    row.Prefix,
 				FirstName: row.FirstName,
 				LastName:  row.LastName,
 			},
-			SubmissionUUID: row.SubmissionUUID,
-			Values:         values,
-			Files:          files,
-			Status:         tableRowStatus(row.SubmittedAt, topic, now),
-			SubmittedAt:    row.SubmittedAt,
-			UpdatedAt:      row.UpdatedAt,
+			SubmissionID: row.SubmissionID,
+			Values:       values,
+			Files:        files,
+			Status:       tableRowStatus(row.SubmittedAt, topic, now),
+			SubmittedAt:  row.SubmittedAt,
+			UpdatedAt:    row.UpdatedAt,
 		})
 	}
 	return rows, nil
 }
 
 func listTableFiles(db *gorm.DB, fields []model.TopicField, rows []topicTableDatabaseRow) (map[uuid.UUID][]model.File, error) {
-	submissionUUIDs := make([]uuid.UUID, 0, len(rows))
+	submissionIDs := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
-		if row.SubmissionUUID != nil {
-			submissionUUIDs = append(submissionUUIDs, *row.SubmissionUUID)
+		if row.SubmissionID != nil {
+			submissionIDs = append(submissionIDs, *row.SubmissionID)
 		}
 	}
-	result := make(map[uuid.UUID][]model.File, len(submissionUUIDs))
-	if len(submissionUUIDs) == 0 || len(fields) == 0 {
+	result := make(map[uuid.UUID][]model.File, len(submissionIDs))
+	if len(submissionIDs) == 0 || len(fields) == 0 {
 		return result, nil
 	}
-	fieldUUIDs := make([]uuid.UUID, 0, len(fields))
+	fieldIDs := make([]uuid.UUID, 0, len(fields))
 	for _, field := range fields {
-		fieldUUIDs = append(fieldUUIDs, field.UUID)
+		fieldIDs = append(fieldIDs, field.ID)
 	}
 	var files []model.File
-	if err := db.Where("submission_uuid IN ? AND field_uuid IN ? AND status = ?", submissionUUIDs, fieldUUIDs, model.FileAttached).
+	if err := db.Where("submission_uuid IN ? AND field_uuid IN ? AND status = ?", submissionIDs, fieldIDs, model.FileAttached).
 		Order("submission_uuid, field_uuid, position, created_at, uuid").Find(&files).Error; err != nil {
 		return nil, fmt.Errorf("list topic table files: %w", err)
 	}
 	for _, file := range files {
-		if file.SubmissionUUID != nil {
-			result[*file.SubmissionUUID] = append(result[*file.SubmissionUUID], file)
+		if file.SubmissionID != nil {
+			result[*file.SubmissionID] = append(result[*file.SubmissionID], file)
 		}
 	}
 	return result, nil
@@ -219,11 +219,11 @@ func tableValues(fields []model.TopicField, stored datatypes.JSON) (datatypes.JS
 	}
 	values := make(map[string]json.RawMessage, len(fields))
 	for _, field := range fields {
-		value, exists := previous[field.UUID.String()]
+		value, exists := previous[field.ID.String()]
 		if !exists {
 			value = json.RawMessage("null")
 		}
-		values[field.UUID.String()] = value
+		values[field.ID.String()] = value
 	}
 	encoded, err := json.Marshal(values)
 	if err != nil {

@@ -14,10 +14,21 @@ import (
 func main() {
 	personalOnly := flag.Bool("personal-only", false, "Add private drafts and notifications to an existing database")
 	linkFieldsOnly := flag.Bool("link-fields-only", false, "Enable external link fields in an existing database")
+	permissionsOnly := flag.Bool("permissions-only", false, "Grant required private API privileges without changing schema or data")
+	runtimeRole := flag.String("runtime-role", "", "Existing private database role used by the running API")
 	flag.Parse()
 	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
-	if *personalOnly && *linkFieldsOnly {
-		log.Fatal("choose only one of -personal-only or -link-fields-only")
+	narrowModes := 0
+	for _, enabled := range []bool{*personalOnly, *linkFieldsOnly, *permissionsOnly} {
+		if enabled {
+			narrowModes++
+		}
+	}
+	if narrowModes > 1 {
+		log.Fatal("choose only one of -personal-only, -link-fields-only or -permissions-only")
+	}
+	if *permissionsOnly && *runtimeRole == "" {
+		log.Fatal("-permissions-only requires -runtime-role")
 	}
 
 	cfg, err := config.LoadForMigration()
@@ -26,7 +37,11 @@ func main() {
 	}
 
 	// OpenForMigration สร้าง schema sdms ให้เองเมื่อใช้ PostgreSQL local.
-	db, err := database.OpenForMigration(context.Background(), cfg.Database)
+	openDatabase := database.OpenForMigration
+	if *permissionsOnly {
+		openDatabase = database.Open
+	}
+	db, err := openDatabase(context.Background(), cfg.Database)
 	if err != nil {
 		log.Fatalf("initialize database failed: %v", err)
 	}
@@ -49,8 +64,17 @@ func main() {
 	if *linkFieldsOnly {
 		migrate = func() error { return migration.LinkFields(db) }
 	}
+	if *permissionsOnly {
+		migrate = func() error { return nil }
+	}
 	if err := migrate(); err != nil {
 		log.Fatalf("initialize database failed: %v", err)
+	}
+	if *runtimeRole != "" {
+		if err := migration.RuntimePrivileges(db, *runtimeRole); err != nil {
+			log.Fatalf("configure runtime privileges failed: %v", err)
+		}
+		log.Printf("runtime privileges configured for role %q", *runtimeRole)
 	}
 
 	log.Printf("database initialized successfully (schema %q)", cfg.Database.Schema)

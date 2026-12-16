@@ -27,11 +27,11 @@ func TestPersonalOnlyMigrationPreservesExistingData(t *testing.T) {
 	if err := db.Where("is_current").Take(&year).Error; err != nil {
 		t.Fatal(err)
 	}
-	work := model.Topic{DivisionUUID: division.UUID, AcademicYearUUID: year.UUID, Semester: 1, Title: "Existing", DueDate: time.Now(), CreatedByUUID: user.UUID}
+	work := model.Topic{DivisionID: division.ID, AcademicYearID: year.ID, Semester: 1, Title: "Existing", DueDate: time.Now(), CreatedByID: user.ID}
 	if err := db.Create(&work).Error; err != nil {
 		t.Fatal(err)
 	}
-	assigned := model.TopicAssignee{TopicUUID: work.UUID, UserUUID: user.UUID}
+	assigned := model.TopicAssignee{TopicID: work.ID, UserID: user.ID}
 	if err := db.Create(&assigned).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestPersonalOnlyMigrationPreservesExistingData(t *testing.T) {
 		}
 	}
 	var count int64
-	if err := db.Model(&model.TopicAssignee{}).Where("uuid=?", assigned.UUID).Count(&count).Error; err != nil || count != 1 {
+	if err := db.Model(&model.TopicAssignee{}).Where("uuid=?", assigned.ID).Count(&count).Error; err != nil || count != 1 {
 		t.Fatal("personal-only migration changed existing assignments")
 	}
 	for _, table := range []string{"submission_drafts", "draft_files", "notifications"} {

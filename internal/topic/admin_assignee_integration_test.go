@@ -50,7 +50,7 @@ func newAdminAssigneeFixture(t *testing.T) adminAssigneeFixture {
 func (f adminAssigneeFixture) createTopic(t *testing.T, title string) model.Topic {
 	t.Helper()
 	created, err := topic.NewService(f.db).Create(context.Background(), topic.CreateInput{
-		DivisionUUID: f.division.UUID, CreatedByUUID: f.users[0].UUID,
+		DivisionID: f.division.ID, CreatedByID: f.users[0].ID,
 		Title: title, DueDate: "2099-12-31",
 		Fields: []topic.FieldInput{{Type: model.FieldFile, Label: "Evidence"}},
 	})
@@ -67,24 +67,24 @@ func TestAdminAssigneeRulesPostgreSQL(t *testing.T) {
 		t.Fatalf("default assignments = %+v, want teacher and executive", created.Assignees)
 	}
 	for _, assigned := range created.Assignees {
-		if assigned.UserUUID != f.users[1].UUID && assigned.UserUUID != f.users[2].UUID {
+		if assigned.UserID != f.users[1].ID && assigned.UserID != f.users[2].ID {
 			t.Fatalf("administrator was automatically assigned: %+v", assigned)
 		}
 	}
 
 	service := topic.NewService(f.db)
 	for _, administrator := range []model.User{f.users[0], f.users[3]} {
-		selected := []uuid.UUID{f.users[1].UUID, administrator.UUID}
+		selected := []uuid.UUID{f.users[1].ID, administrator.ID}
 		_, err := service.Create(context.Background(), topic.CreateInput{
-			DivisionUUID: f.division.UUID, CreatedByUUID: f.users[0].UUID,
+			DivisionID: f.division.ID, CreatedByID: f.users[0].ID,
 			Title: "Rejected assignment", DueDate: "2099-12-31",
-			Fields: []topic.FieldInput{{Type: model.FieldText, Label: "Answer"}}, AssigneeUUIDs: &selected,
+			Fields: []topic.FieldInput{{Type: model.FieldText, Label: "Answer"}}, AssigneeIDs: &selected,
 		})
 		var validation *admin.ValidationError
 		if !errors.As(err, &validation) || validation.Field != "assignee_uuids[1]" {
 			t.Fatalf("explicit admin assignment error = %v", err)
 		}
-		_, err = service.Update(context.Background(), created.UUID, topic.UpdateInput{AssigneeUUIDs: &selected})
+		_, err = service.Update(context.Background(), created.ID, topic.UpdateInput{AssigneeIDs: &selected})
 		if !errors.As(err, &validation) || validation.Field != "assignee_uuids[1]" {
 			t.Fatalf("add admin assignment error = %v", err)
 		}
@@ -93,7 +93,7 @@ func TestAdminAssigneeRulesPostgreSQL(t *testing.T) {
 	if err := f.db.Model(&model.Topic{}).Where("title = ?", "Rejected assignment").Count(&rejectedCount).Error; err != nil || rejectedCount != 0 {
 		t.Fatalf("rejected topic must roll back: count=%d, err=%v", rejectedCount, err)
 	}
-	unchanged, err := service.Get(context.Background(), created.UUID)
+	unchanged, err := service.Get(context.Background(), created.ID)
 	if err != nil || len(unchanged.Assignees) != 2 {
 		t.Fatalf("rejected update changed assignments: %+v, %v", unchanged.Assignees, err)
 	}
@@ -103,26 +103,26 @@ func TestAdminCannotSubmitLegacyAssignmentPostgreSQL(t *testing.T) {
 	f := newAdminAssigneeFixture(t)
 	created := f.createTopic(t, "Legacy administrator assignment")
 	administrator := f.users[0]
-	if err := f.db.Create(&model.TopicAssignee{TopicUUID: created.UUID, UserUUID: administrator.UUID}).Error; err != nil {
+	if err := f.db.Create(&model.TopicAssignee{TopicID: created.ID, UserID: administrator.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
 	submissions := submission.NewService(f.db, nil)
-	if _, err := submissions.GetMine(ctx, created.UUID, administrator.UUID); !errors.Is(err, submission.ErrNotAssignee) {
+	if _, err := submissions.GetMine(ctx, created.ID, administrator.ID); !errors.Is(err, submission.ErrNotAssignee) {
 		t.Fatalf("admin submission form error = %v", err)
 	}
 	if _, err := submissions.Upsert(ctx, submission.UpsertInput{
-		TopicUUID: created.UUID, UserUUID: administrator.UUID, Values: map[string]json.RawMessage{},
+		TopicID: created.ID, UserID: administrator.ID, Values: map[string]json.RawMessage{},
 	}); !errors.Is(err, submission.ErrNotAssignee) {
 		t.Fatalf("admin submission error = %v", err)
 	}
 	if _, err := upload.NewService(f.db, nil, time.Hour).Upload(ctx, upload.UploadInput{
-		TopicUUID: created.UUID, FieldUUID: created.Fields[0].UUID, UploadedByUUID: administrator.UUID,
+		TopicID: created.ID, FieldID: created.Fields[0].ID, UploadedByID: administrator.ID,
 		OriginalName: "test.txt", SizeHint: 4, Content: bytes.NewBufferString("test"),
 	}); !errors.Is(err, upload.ErrNotAssignee) {
 		t.Fatalf("admin upload must be rejected before accessing storage: %v", err)
 	}
-	pending, err := submissions.ListPending(ctx, administrator.UUID)
+	pending, err := submissions.ListPending(ctx, administrator.ID)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("admin pending tasks = %+v, %v", pending, err)
 	}
@@ -137,17 +137,17 @@ func TestAdminAssignmentCleanupPostgreSQL(t *testing.T) {
 	pending := f.createTopic(t, "Open pending")
 	submitted := f.createTopic(t, "Open submitted")
 	closed := f.createTopic(t, "Closed snapshot")
-	if _, err := topic.NewService(f.db).SetOpen(context.Background(), closed.UUID, false); err != nil {
+	if _, err := topic.NewService(f.db).SetOpen(context.Background(), closed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range []model.Topic{pending, submitted, closed} {
-		if err := f.db.Create(&model.TopicAssignee{TopicUUID: item.UUID, UserUUID: f.users[0].UUID}).Error; err != nil {
+		if err := f.db.Create(&model.TopicAssignee{TopicID: item.ID, UserID: f.users[0].ID}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, user := range []model.User{f.users[0], f.users[1]} {
 		if err := f.db.Create(&model.Submission{
-			TopicUUID: submitted.UUID, UserUUID: user.UUID, Values: datatypes.JSON(`{}`), SubmittedAt: time.Now(),
+			TopicID: submitted.ID, UserID: user.ID, Values: datatypes.JSON(`{}`), SubmittedAt: time.Now(),
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -157,27 +157,27 @@ func TestAdminAssignmentCleanupPostgreSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertAssignments := func(userUUID uuid.UUID) {
+	assertAssignments := func(userID uuid.UUID) {
 		t.Helper()
 		var assignments []model.TopicAssignee
-		if err := f.db.Where("user_uuid = ?", userUUID).Find(&assignments).Error; err != nil {
+		if err := f.db.Where("user_uuid = ?", userID).Find(&assignments).Error; err != nil {
 			t.Fatal(err)
 		}
 		if len(assignments) != 2 {
 			t.Fatalf("assignments = %+v, want submitted and closed snapshots", assignments)
 		}
 		for _, assigned := range assignments {
-			if assigned.TopicUUID != submitted.UUID && assigned.TopicUUID != closed.UUID {
+			if assigned.TopicID != submitted.ID && assigned.TopicID != closed.ID {
 				t.Fatalf("administrator still has pending assignment: %+v", assigned)
 			}
 		}
 	}
-	assertAssignments(f.users[0].UUID)
+	assertAssignments(f.users[0].ID)
 	yes := true
-	if _, err := admin.NewUserService(f.db).UpdateUser(context.Background(), f.users[1].UUID, admin.UpdateUserInput{IsAdmin: &yes}); err != nil {
+	if _, err := admin.NewUserService(f.db).UpdateUser(context.Background(), f.users[1].ID, admin.UpdateUserInput{IsAdmin: &yes}); err != nil {
 		t.Fatal(err)
 	}
-	assertAssignments(f.users[1].UUID)
+	assertAssignments(f.users[1].ID)
 	var submissionCount int64
 	if err := f.db.Model(&model.Submission{}).Count(&submissionCount).Error; err != nil || submissionCount != 2 {
 		t.Fatalf("existing submissions must survive cleanup: count=%d, err=%v", submissionCount, err)

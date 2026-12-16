@@ -33,7 +33,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	if err := db.Order("sort_order").Find(&divisions).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&divisions[0]).Update("head_user_uuid", user.UUID).Error; err != nil {
+	if err := db.Model(&divisions[0]).Update("head_user_id", user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	authentication := auth.New(db, time.Hour)
@@ -72,7 +72,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 		call(other+suffix, login.Token, 403)
 	}
 	_, body := call(base+"/reports", login.Token, 200)
-	if bytes.Contains(body, []byte(`"school"`)) || bytes.Contains(body, []byte(divisions[1].UUID.String())) {
+	if bytes.Contains(body, []byte(`"school"`)) || bytes.Contains(body, []byte(divisions[1].ID.String())) {
 		t.Fatal("division report exposes school or another division")
 	}
 	var reportResponse struct {
@@ -81,7 +81,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	if err := json.Unmarshal(body, &reportResponse); err != nil {
 		t.Fatal(err)
 	}
-	if reportResponse.Data.Division == nil || reportResponse.Data.Division.UUID != divisions[0].UUID || len(reportResponse.Data.Trend) != 4 {
+	if reportResponse.Data.Division == nil || reportResponse.Data.Division.ID != divisions[0].ID || len(reportResponse.Data.Trend) != 4 {
 		t.Fatalf("report: %s", body)
 	}
 	_, body = call("/api/home", login.Token, 200)
@@ -112,7 +112,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	if !bytes.HasPrefix(body, []byte("%PDF-")) || res.Header.Get("Content-Type") != "application/pdf" {
 		t.Fatal("invalid division PDF")
 	}
-	for _, path := range []string{"/dashboard?limit=0", "/dashboard?near_due_days=0", "/dashboard?near_due_days=31", "/dashboard?status=bad", "/dashboard?before=bad", "/dashboard?semester=3", "/audit-logs?topic_uuid=bad", "/audit-logs?action=user.updated", "/audit-logs?before=" + uuid.Nil.String(), "/reports?year=nope", "/reports/export?format=csv"} {
+	for _, path := range []string{"/dashboard?limit=0", "/dashboard?near_due_days=0", "/dashboard?near_due_days=31", "/dashboard?status=bad", "/dashboard?before=bad", "/dashboard?semester=3", "/audit-logs?topic_id=bad", "/audit-logs?action=user.updated", "/audit-logs?before=" + uuid.Nil.String(), "/reports?year=nope", "/reports/export?format=csv"} {
 		call(base+path, login.Token, 400)
 	}
 	call(base+"/reports?year=2900", login.Token, 404)
@@ -120,7 +120,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	call("/api/divisions/missing/reports", login.Token, 404)
 
 	// The same cookie loses head access immediately after reassignment.
-	if err := db.Model(&divisions[0]).Update("head_user_uuid", nil).Error; err != nil {
+	if err := db.Model(&divisions[0]).Update("head_user_id", nil).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{"/dashboard", "/audit-logs", "/reports", "/reports/export?format=xlsx", "/reports/export?format=pdf"} {

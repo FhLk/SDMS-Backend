@@ -72,7 +72,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 - [x] รัน migration บนฐานว่างผ่าน
 - [x] มีข้อมูล 4 ฝ่าย (วิชาการ งบประมาณ บุคคล ทั่วไป) และปีการศึกษาปัจจุบัน
 - [x] มีคำสั่งสร้างแอดมินคนแรก
-- [x] ทุกตารางใช้ UUIDv7 primary key ชื่อ `uuid` และคำตอบไม่ซ้ำด้วย unique (`topic_uuid`, `user_uuid`)
+- [x] ทุกตารางใช้ UUIDv7 primary key ชื่อ `uuid` และคำตอบไม่ซ้ำด้วย unique (`topic_id`, `user_id`)
 
 ### BE-03 · Login / Logout / Me
 
@@ -112,7 +112,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **Priority: P1 — High**
 
-`GET` · `POST /api/admin/users` · `PATCH /api/admin/users/{uuid}` · `POST /api/admin/users/{uuid}/password`
+`GET` · `POST /api/admin/users` · `PATCH /api/admin/users/{user_id}` · `POST /api/admin/users/{user_id}/password`
 
 ต้องทำก่อน: BE-04
 
@@ -163,7 +163,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 **รายละเอียดที่ทำแล้ว**
 
 - รายการฝ่ายเรียงตาม `sort_order` พร้อม `head_user`; ฝ่ายที่ยังไม่ได้ตั้งหัวหน้าคืน `null`
-- ใช้ `user_uuid` ตั้งหัวหน้า โดยห้ามผู้บริหาร บัญชีปิดใช้งาน และคนที่เป็นหัวหน้าฝ่ายอื่น
+- ใช้ `user_id` ตั้งหัวหน้า โดยห้ามผู้บริหาร บัญชีปิดใช้งาน และคนที่เป็นหัวหน้าฝ่ายอื่น
 - สร้างปีใหม่ด้วย `year` และ `current_semester` โดยไม่เปลี่ยนปีปัจจุบันจนกว่าจะเรียก endpoint `/current`
 - สลับปี/ภาคเรียนใน transaction ที่ lock แถวปีการศึกษา และมี partial unique index ป้องกันปีปัจจุบันซ้ำอีกชั้น
 - รายการปีเรียงล่าสุดก่อน พร้อม `topic_count` ของแต่ละปี
@@ -199,7 +199,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **Priority: P1 — High**
 
-`PATCH /api/topics/{uuid}` · `POST /api/topics/{uuid}/close` · `POST /api/topics/{uuid}/reopen` · `DELETE /api/topics/{uuid}`
+`PATCH /api/topics/{topic_id}` · `POST /api/topics/{topic_id}/close` · `POST /api/topics/{topic_id}/reopen` · `DELETE /api/topics/{topic_id}`
 
 ต้องทำก่อน: BE-08
 
@@ -212,7 +212,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **รายละเอียดที่ทำแล้ว**
 
-- `PATCH` แก้ metadata แบบบางส่วนได้; เมื่อส่ง `fields` จะ synchronize แบบฟอร์มทั้งชุดด้วย UUID ของช่องเดิม และเมื่อส่ง `assignee_uuids` จะ synchronize ผู้ต้องส่งทั้งชุด
+- `PATCH` แก้ metadata แบบบางส่วนได้; เมื่อส่ง `fields` จะ synchronize แบบฟอร์มทั้งชุดด้วย UUID ของช่องเดิม และเมื่อส่ง `assignee_ids` จะ synchronize ผู้ต้องส่งทั้งชุด
 - ช่องใหม่สร้าง UUIDv7 อัตโนมัติ ช่องที่ไม่มีคำตอบลบจริง และช่องที่มี key อยู่ใน `submissions.values` จะตั้ง `hidden_at`
 - lock หัวข้อ ช่อง และผู้ต้องส่งด้วย transaction ก่อนตรวจ submission และแก้ข้อมูล เพื่อป้องกันการเปลี่ยนพร้อมกัน; ผู้ที่มี submission แล้วถอดออกไม่ได้
 - ปิดรับตั้ง `is_open = false` และ `closed_at`; เปิดรับใหม่เก็บเวลาปิดล่าสุดไว้ และเรียกสถานะเดิมซ้ำได้โดยไม่ขยับ timestamp
@@ -247,7 +247,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **Priority: P1 — High**
 
-`POST /api/uploads` · `DELETE /api/uploads/{uuid}`
+`POST /api/uploads` · `DELETE /api/uploads/{file_id}`
 
 ต้องทำก่อน: BE-04
 
@@ -264,8 +264,8 @@ Priority บอกความสำคัญต่อการส่งมอ�
 - `POST /api/uploads` รับ multipart ทีละไฟล์ ตรวจผู้ใช้จาก session, snapshot ผู้ต้องส่ง, หัวข้อเปิด และ field ชนิด `file` ก่อนคืน UUIDv7 ของไฟล์ staged
 - จำกัดไฟล์ 50 MiB ทั้งจาก multipart metadata และจำนวน byte ที่อ่านจาก stream จริง พร้อมตอบ `413`
 - แยก storage adapter เป็น local filesystem และ Cloudflare R2 ผ่าน S3-compatible API; สลับด้วย `FILE_STORAGE_DRIVER` โดยไม่เปลี่ยน business flow
-- จัด object key เป็น `<prefix>/<ปีการศึกษา>/<รหัสฝ่าย>/<topic_uuid>/<file_uuid>.<นามสกุล>` จึงไม่ต้องสร้างหรือ cache โฟลเดอร์จริง
-- `DELETE /api/uploads/{uuid}` trash ได้เฉพาะไฟล์ staged ของเจ้าของ และใช้ row lock ป้องกันชนกับการ attach ไฟล์ใน BE-12
+- จัด object key เป็น `<prefix>/<ปีการศึกษา>/<รหัสฝ่าย>/<topic_id>/<file_id>.<นามสกุล>` จึงไม่ต้องสร้างหรือ cache โฟลเดอร์จริง
+- `DELETE /api/uploads/{file_id}` trash ได้เฉพาะไฟล์ staged ของเจ้าของ และใช้ row lock ป้องกันชนกับการ attach ไฟล์ใน BE-12
 - background cleanup trash ไฟล์ staged ที่เกิน `STAGED_UPLOAD_TTL` (ค่าเริ่มต้น 24 ชั่วโมง) และทำซ้ำตาม `UPLOAD_CLEANUP_INTERVAL`
 - integration test ใช้ outer transaction rollback จึงไม่ทิ้งข้อมูลทดสอบ และไม่ลบ Docker volume เดิม
 
@@ -273,7 +273,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **Priority: P1 — High**
 
-`GET /api/me/pending` · `GET /api/topics/{uuid}/my-submission` · `PUT /api/topics/{uuid}/my-submission`
+`GET /api/me/pending` · `GET /api/topics/{topic_id}/my-submission` · `PUT /api/topics/{topic_id}/my-submission`
 
 ต้องทำก่อน: BE-08, BE-11
 
@@ -288,8 +288,8 @@ Priority บอกความสำคัญต่อการส่งมอ�
 **รายละเอียดที่ทำแล้ว**
 
 - `GET /api/me/pending` ใช้ user UUID จาก session คืนเฉพาะหัวข้อเปิดที่ยังไม่มี submission พร้อมสถานะ `pending`/`overdue` และเรียงตามกำหนดส่ง
-- `GET /api/topics/{uuid}/my-submission` คืนแบบฟอร์มกับคำตอบเดิม; ถ้ายังไม่ส่ง `submission` เป็น `null`
-- `PUT /api/topics/{uuid}/my-submission` รับ `{"values":{"<field_uuid>":<value>}}` ตรวจ text, para, num, date, choice, file และ link ตาม schema
+- `GET /api/topics/{topic_id}/my-submission` คืนแบบฟอร์มกับคำตอบเดิม; ถ้ายังไม่ส่ง `submission` เป็น `null`
+- `PUT /api/topics/{topic_id}/my-submission` รับ `{"values":{"<field_id>":<value>}}` ตรวจ text, para, num, date, choice, file และ link ตาม schema
 - รวบรวม validation error ทุกช่องใน response เดียว ปฏิเสธช่องที่ไม่อยู่ในหัวข้อ ช่องที่ถูกซ่อน และไฟล์ที่ไม่ใช่ของผู้ส่ง/หัวข้อ/ช่องนั้น
 - สร้างหรือแก้ submission และผูกไฟล์ staged ใน transaction เดียว ใช้ row lock ป้องกันการส่งพร้อมกัน; การแก้คง `submitted_at` ครั้งแรก
 - ไฟล์ที่ถอดออกจากคำตอบถูกลบจาก storage และตั้ง `trashed`; ค่าของช่องที่ถูกซ่อนยังคงอยู่เพื่อรักษาประวัติ
@@ -299,7 +299,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **Priority: P1 — High**
 
-`GET /api/topics/{uuid}?status=` · `GET /api/topics/{uuid}/pending-names`
+`GET /api/topics/{topic_id}?status=` · `GET /api/topics/{topic_id}/pending-names`
 
 ต้องทำก่อน: BE-12
 
@@ -313,10 +313,10 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **รายละเอียดที่ทำแล้ว**
 
-- `GET /api/topics/{uuid}` คืนข้อมูลหัวข้อและ 1 แถวต่อ assignee โดยมีผู้ใช้, ค่าของช่องที่ยังใช้งานอยู่ครบทุก key, ไฟล์แนบ, `submitted_at` และสถานะ
+- `GET /api/topics/{topic_id}` คืนข้อมูลหัวข้อและ 1 แถวต่อ assignee โดยมีผู้ใช้, ค่าของช่องที่ยังใช้งานอยู่ครบทุก key, ไฟล์แนบ, `submitted_at` และสถานะ
 - ใช้รหัสสถานะ `submitted`, `late`, `pending`, `overdue`, `not_submitted`; ตัวกรอง `done` รวมสองสถานะแรก และ `pending` รวมสามสถานะที่ยังไม่มี submission
 - หัวข้อทั่วไปดูได้ทุกแถวหลังเข้าสู่ระบบ ส่วนหัวข้อลับให้ผู้บริหาร หัวหน้าฝ่าย และผู้สร้างดูทั้งหมด; ผู้ต้องส่งทั่วไปเห็นเฉพาะตนเอง และผู้ไม่เกี่ยวข้องได้รายการว่าง
-- `GET /api/topics/{uuid}/pending-names` คืนเฉพาะผู้ต้องส่งที่ยังไม่มี submission และอนุญาตเฉพาะผู้ที่แก้หัวข้อได้
+- `GET /api/topics/{topic_id}/pending-names` คืนเฉพาะผู้ต้องส่งที่ยังไม่มี submission และอนุญาตเฉพาะผู้ที่แก้หัวข้อได้
 - ตรวจสิทธิ์และอ่านตารางภายใน transaction เดียวกัน พร้อมล็อกหัวข้อแบบ share lock เพื่อลดความคลาดเคลื่อนจากการแก้ข้อมูลพร้อมกัน
 - unit, handler และ integration tests ครอบคลุมสถานะ ตัวกรอง ไฟล์แนบ หัวข้อลับ และสิทธิ์ โดย fixture ของ integration test rollback หลังจบ
 
@@ -324,7 +324,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **Priority: P1 — High**
 
-`GET /api/files/{uuid}` เปิดดูไฟล์ และ `GET /api/files/{uuid}?download=true` บังคับดาวน์โหลด
+`GET /api/files/{file_id}` เปิดดูไฟล์ และ `GET /api/files/{file_id}?download=true` บังคับดาวน์โหลด
 
 ต้องทำก่อน: BE-11, BE-13
 
@@ -336,7 +336,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 
 **รายละเอียดที่ทำแล้ว**
 
-- `GET /api/files/{uuid}` เปิดเฉพาะไฟล์ `attached`; ไฟล์ staged, trashed หรือ UUID ที่ไม่มีอยู่ตอบ `404`
+- `GET /api/files/{file_id}` เปิดเฉพาะไฟล์ `attached`; ไฟล์ staged, trashed หรือ UUID ที่ไม่มีอยู่ตอบ `404`
 - ตรวจ topic และ submission ภายใน transaction พร้อม share lock แล้วใช้ policy เดียวกับ BE-13: หัวข้อทั่วไปเปิดได้หลัง login ส่วนหัวข้อลับเปิดได้ทุกไฟล์เฉพาะผู้บริหาร หัวหน้าฝ่าย และผู้สร้าง; ผู้ส่งทั่วไปเปิดได้เฉพาะไฟล์ของตนเอง
 - PDF รูป raster และวิดีโอส่งแบบ `inline`; เมื่อระบุ `?download=true` จะส่งแบบ `attachment` ทุกชนิด ส่วน SVG และชนิดที่ browser ไม่รองรับจะดาวน์โหลดเป็นค่าเริ่มต้น พร้อมชื่อเดิม UTF-8, `Cache-Control: private, no-store` และ `X-Content-Type-Options: nosniff`
 - เพิ่ม `Open` ใน local และ R2 storage adapters แล้วส่ง `io.ReadCloser` เข้า Fiber โดยตรง จึงไม่โหลดไฟล์ทั้งก้อนเข้า memory และไม่เปิดเผย object key, URL หรือ credentials
@@ -389,7 +389,7 @@ Priority บอกความสำคัญต่อการส่งมอ�
 - รองรับ `year` ช่วง 2400–3000 และ `q` ยาวไม่เกิน 200 ตัวอักษร ค้นด้วย PostgreSQL `ILIKE` ในชื่อหัวข้อ, JSONB คำตอบ และชื่อไฟล์ โดย escape `%`, `_`, `\` เป็นข้อความธรรมดาและครอบ ownership condition เหนือทุก search branch
 - `GET /api/me/files.zip` ดาวน์โหลดทุกปีหรือปีเดียว ใช้ query ที่ join จาก submission ของผู้ใช้ไปยังไฟล์ `attached` เท่านั้น จึงไม่รวม staged, trashed หรือไฟล์ของคนอื่น
 - สร้าง ZIP ผ่าน `io.Pipe` และเปิด stream จาก local/R2 ทีละ object ด้วย buffer 32 KiB ไม่รวมเนื้อหาไฟล์ทั้งหมดไว้ใน memory; การยกเลิกดาวน์โหลดจะปิด pipe และยกเลิก context ของงานสร้าง ZIP
-- ชื่อ entry จัดเป็น `ปี/ฝ่าย/หัวข้อ/{file_uuid}_{ชื่อเดิม}` รองรับภาษาไทย กันชื่อซ้ำ และตัด path separator/control character เพื่อป้องกัน path traversal ตอนแตกไฟล์
+- ชื่อ entry จัดเป็น `ปี/ฝ่าย/หัวข้อ/{file_id}_{ชื่อเดิม}` รองรับภาษาไทย กันชื่อซ้ำ และตัด path separator/control character เพื่อป้องกัน path traversal ตอนแตกไฟล์
 - unit, handler และ PostgreSQL integration tests ครอบคลุม ZIP ว่าง/หลายไฟล์, การเปิด object พร้อมกันสูงสุดหนึ่งไฟล์, headers, ปี, การค้นภาษาไทยทั้งสามตำแหน่ง, หัวข้อปิด, สถานะไฟล์ และการไม่รั่วข้อมูลผู้ใช้อื่น โดย fixture ถูก rollback หลังจบ
 
 ### BE-17 · API ค้นหา

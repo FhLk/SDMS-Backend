@@ -14,15 +14,15 @@ import (
 )
 
 var (
-	managementTopicUUID   = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40001")
-	managementCreatorUUID = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30006")
+	managementTopicID   = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40001")
+	managementCreatorID = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30006")
 )
 
 func TestManageTopicRequiresAdminHeadOrCreator(t *testing.T) {
 	updateCalled := false
 	service := fakeTopicService{
-		get: func(_ context.Context, topicUUID uuid.UUID) (model.Topic, error) {
-			return managedTopicFixture(topicUUID, managementCreatorUUID), nil
+		get: func(_ context.Context, topicID uuid.UUID) (model.Topic, error) {
+			return managedTopicFixture(topicID, managementCreatorID), nil
 		},
 		update: func(context.Context, uuid.UUID, topic.UpdateInput) (model.Topic, error) {
 			updateCalled = true
@@ -30,7 +30,7 @@ func TestManageTopicRequiresAdminHeadOrCreator(t *testing.T) {
 		},
 	}
 	app, _ := topicTestApp(service)
-	target := "/api/topics/" + managementTopicUUID.String()
+	target := "/api/topics/" + managementTopicID.String()
 	tests := []struct {
 		name       string
 		token      string
@@ -63,29 +63,29 @@ func TestManageTopicRequiresAdminHeadOrCreator(t *testing.T) {
 func TestTopicCreatorUpdatesTopic(t *testing.T) {
 	var received topic.UpdateInput
 	service := fakeTopicService{
-		get: func(_ context.Context, topicUUID uuid.UUID) (model.Topic, error) {
-			return managedTopicFixture(topicUUID, managementCreatorUUID), nil
+		get: func(_ context.Context, topicID uuid.UUID) (model.Topic, error) {
+			return managedTopicFixture(topicID, managementCreatorID), nil
 		},
-		update: func(_ context.Context, topicUUID uuid.UUID, input topic.UpdateInput) (model.Topic, error) {
+		update: func(_ context.Context, topicID uuid.UUID, input topic.UpdateInput) (model.Topic, error) {
 			received = input
-			updated := managedTopicFixture(topicUUID, managementCreatorUUID)
+			updated := managedTopicFixture(topicID, managementCreatorID)
 			updated.Title = *input.Title
 			return updated, nil
 		},
 	}
 	app, _ := topicTestApp(service)
-	existingFieldUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40003")
-	assigneeUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30007")
+	existingFieldID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40003")
+	assigneeID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30007")
 	body := `{
 		"title":"หัวข้อฉบับแก้ไข",
 		"is_secret":false,
-		"assignee_uuids":["` + assigneeUUID.String() + `"],
+		"assignee_ids":["` + assigneeID.String() + `"],
 		"fields":[
-			{"uuid":"` + existingFieldUUID.String() + `","position":1,"type":"text","label":"ชื่อกิจกรรม","required":false},
+			{"field_id":"` + existingFieldID.String() + `","position":1,"type":"text","label":"ชื่อกิจกรรม","required":false},
 			{"position":2,"type":"choice","label":"ระดับชั้น","options":["ม.1","ม.2"]}
 		]
 	}`
-	res, err := app.Test(managementRequest(http.MethodPatch, "/api/topics/"+managementTopicUUID.String(), "creator-session", body))
+	res, err := app.Test(managementRequest(http.MethodPatch, "/api/topics/"+managementTopicID.String(), "creator-session", body))
 	if err != nil {
 		t.Fatalf("app.Test() error = %v", err)
 	}
@@ -99,24 +99,24 @@ func TestTopicCreatorUpdatesTopic(t *testing.T) {
 	if received.Fields == nil || len(*received.Fields) != 2 {
 		t.Fatalf("fields = %+v, want full form", received.Fields)
 	}
-	if received.AssigneeUUIDs == nil || len(*received.AssigneeUUIDs) != 1 || (*received.AssigneeUUIDs)[0] != assigneeUUID {
-		t.Fatalf("assignee UUIDs = %+v", received.AssigneeUUIDs)
+	if received.AssigneeIDs == nil || len(*received.AssigneeIDs) != 1 || (*received.AssigneeIDs)[0] != assigneeID {
+		t.Fatalf("assignee UUIDs = %+v", received.AssigneeIDs)
 	}
-	if (*received.Fields)[0].UUID != existingFieldUUID || (*received.Fields)[0].Required == nil || *(*received.Fields)[0].Required {
+	if (*received.Fields)[0].ID != existingFieldID || (*received.Fields)[0].Required == nil || *(*received.Fields)[0].Required {
 		t.Fatalf("existing field = %+v", (*received.Fields)[0])
 	}
-	if (*received.Fields)[1].UUID != uuid.Nil || (*received.Fields)[1].Required != nil {
+	if (*received.Fields)[1].ID != uuid.Nil || (*received.Fields)[1].Required != nil {
 		t.Fatalf("new field = %+v", (*received.Fields)[1])
 	}
 }
 
 func TestAdminClosesReopensAndDeletesTopic(t *testing.T) {
 	service := fakeTopicService{
-		get: func(_ context.Context, topicUUID uuid.UUID) (model.Topic, error) {
-			return managedTopicFixture(topicUUID, managementCreatorUUID), nil
+		get: func(_ context.Context, topicID uuid.UUID) (model.Topic, error) {
+			return managedTopicFixture(topicID, managementCreatorID), nil
 		},
-		setOpen: func(_ context.Context, topicUUID uuid.UUID, open bool) (model.Topic, error) {
-			value := managedTopicFixture(topicUUID, managementCreatorUUID)
+		setOpen: func(_ context.Context, topicID uuid.UUID, open bool) (model.Topic, error) {
+			value := managedTopicFixture(topicID, managementCreatorID)
 			value.IsOpen = open
 			if !open {
 				closedAt := time.Date(2026, time.October, 13, 9, 0, 0, 0, time.UTC)
@@ -141,7 +141,7 @@ func TestAdminClosesReopensAndDeletesTopic(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			target := "/api/topics/" + managementTopicUUID.String() + tt.path
+			target := "/api/topics/" + managementTopicID.String() + tt.path
 			res, err := app.Test(managementRequest(tt.method, target, "admin-session", ""))
 			if err != nil {
 				t.Fatalf("app.Test() error = %v", err)
@@ -175,8 +175,8 @@ func TestTopicManagementConflictsUseStableCodes(t *testing.T) {
 			name:   "field type is locked",
 			method: http.MethodPatch,
 			service: fakeTopicService{
-				get: func(_ context.Context, topicUUID uuid.UUID) (model.Topic, error) {
-					return managedTopicFixture(topicUUID, managementCreatorUUID), nil
+				get: func(_ context.Context, topicID uuid.UUID) (model.Topic, error) {
+					return managedTopicFixture(topicID, managementCreatorID), nil
 				},
 				update: func(context.Context, uuid.UUID, topic.UpdateInput) (model.Topic, error) {
 					return model.Topic{}, topic.ErrFieldTypeLocked
@@ -188,8 +188,8 @@ func TestTopicManagementConflictsUseStableCodes(t *testing.T) {
 			name:   "topic has submissions",
 			method: http.MethodDelete,
 			service: fakeTopicService{
-				get: func(_ context.Context, topicUUID uuid.UUID) (model.Topic, error) {
-					return managedTopicFixture(topicUUID, managementCreatorUUID), nil
+				get: func(_ context.Context, topicID uuid.UUID) (model.Topic, error) {
+					return managedTopicFixture(topicID, managementCreatorID), nil
 				},
 				delete: func(context.Context, uuid.UUID) error { return topic.ErrTopicHasSubmissions },
 			},
@@ -199,8 +199,8 @@ func TestTopicManagementConflictsUseStableCodes(t *testing.T) {
 			name:   "submitted assignee cannot be removed",
 			method: http.MethodPatch,
 			service: fakeTopicService{
-				get: func(_ context.Context, topicUUID uuid.UUID) (model.Topic, error) {
-					return managedTopicFixture(topicUUID, managementCreatorUUID), nil
+				get: func(_ context.Context, topicID uuid.UUID) (model.Topic, error) {
+					return managedTopicFixture(topicID, managementCreatorID), nil
 				},
 				update: func(context.Context, uuid.UUID, topic.UpdateInput) (model.Topic, error) {
 					return model.Topic{}, topic.ErrAssigneeHasSubmission
@@ -217,7 +217,7 @@ func TestTopicManagementConflictsUseStableCodes(t *testing.T) {
 			if tt.method == http.MethodPatch {
 				body = `{"title":"แก้ไข"}`
 			}
-			res, err := app.Test(managementRequest(tt.method, "/api/topics/"+managementTopicUUID.String()+tt.path, "admin-session", body))
+			res, err := app.Test(managementRequest(tt.method, "/api/topics/"+managementTopicID.String()+tt.path, "admin-session", body))
 			if err != nil {
 				t.Fatalf("app.Test() error = %v", err)
 			}
@@ -241,13 +241,13 @@ func managementRequest(method, target, token, body string) *http.Request {
 	return req
 }
 
-func managedTopicFixture(topicUUID, creatorUUID uuid.UUID) model.Topic {
+func managedTopicFixture(topicID, creatorID uuid.UUID) model.Topic {
 	value := createdTopicFixture(topic.CreateInput{
-		DivisionUUID:  uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30001"),
-		CreatedByUUID: creatorUUID,
-		Title:         "หัวข้อเดิม",
+		DivisionID:  uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30001"),
+		CreatedByID: creatorID,
+		Title:       "หัวข้อเดิม",
 	})
-	value.UUID = topicUUID
+	value.ID = topicID
 	return value
 }
 

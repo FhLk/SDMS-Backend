@@ -28,9 +28,9 @@ func (f fakeHomeService) DivisionStats(ctx context.Context, code string, profile
 }
 
 func TestHomeReturnsPersonalAndOverviewData(t *testing.T) {
-	userUUID := uuid.New()
+	userID := uuid.New()
 	division := model.Division{
-		UUIDModel: model.UUIDModel{UUID: uuid.New()},
+		IDModel:   model.IDModel{ID: uuid.New()},
 		Code:      "aca",
 		Name:      "ฝ่ายวิชาการ",
 		ShortName: "วิชาการ",
@@ -39,18 +39,18 @@ func TestHomeReturnsPersonalAndOverviewData(t *testing.T) {
 	submittedAt := time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC)
 	service := fakeHomeService{
 		get: func(_ context.Context, profile auth.Profile) (home.Dashboard, error) {
-			if profile.User.UUID != userUUID {
-				t.Fatalf("profile user = %s, want %s", profile.User.UUID, userUUID)
+			if profile.User.ID != userID {
+				t.Fatalf("profile user = %s, want %s", profile.User.ID, userID)
 			}
 			return home.Dashboard{
 				Personal: home.Personal{
 					Counts: home.Counts{TopicCount: 3, RequiredCount: 3, SubmittedCount: 1, PendingCount: 1, OverdueCount: 1},
 					PendingTopics: []home.PendingTopic{{
-						UUID: uuid.New(), Title: "ส่งรายงาน", Division: division, AcademicYear: 2569,
+						ID: uuid.New(), Title: "ส่งรายงาน", Division: division, AcademicYear: 2569,
 						Semester: 1, DueDate: time.Date(2026, time.October, 20, 0, 0, 0, 0, time.UTC), Status: home.StatusPending,
 					}},
 					RecentSubmissions: []home.RecentSubmission{{
-						UUID: uuid.New(), TopicUUID: uuid.New(), Title: "รายงานเดิม", Division: division,
+						ID: uuid.New(), TopicID: uuid.New(), Title: "รายงานเดิม", Division: division,
 						AcademicYear: 2569, Semester: 1, DueDate: time.Date(2026, time.October, 12, 0, 0, 0, 0, time.UTC),
 						Status: home.StatusLate, SubmittedAt: submittedAt, UpdatedAt: submittedAt,
 					}},
@@ -63,7 +63,7 @@ func TestHomeReturnsPersonalAndOverviewData(t *testing.T) {
 			}, nil
 		},
 	}
-	app := homeTestApp(service, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}})
+	app := homeTestApp(service, auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}})
 	req := httptest.NewRequest(http.MethodGet, "/api/home", nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "home-session"})
 
@@ -86,17 +86,17 @@ func TestHomeReturnsPersonalAndOverviewData(t *testing.T) {
 }
 
 func TestDivisionStatisticsUsesPathCodeAndMapsErrors(t *testing.T) {
-	userUUID := uuid.New()
-	division := model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "aca"}
+	userID := uuid.New()
+	division := model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "aca"}
 	success := fakeHomeService{
 		stats: func(_ context.Context, code string, profile auth.Profile) (home.DivisionStatistics, error) {
-			if code != "aca" || profile.User.UUID != userUUID {
-				t.Fatalf("DivisionStats(%q, %s)", code, profile.User.UUID)
+			if code != "aca" || profile.User.ID != userID {
+				t.Fatalf("DivisionStats(%q, %s)", code, profile.User.ID)
 			}
 			return home.DivisionStatistics{Division: division, Counts: home.Counts{TopicCount: 2, RequiredCount: 5}}, nil
 		},
 	}
-	app := homeTestApp(success, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}})
+	app := homeTestApp(success, auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}})
 	req := httptest.NewRequest(http.MethodGet, "/api/divisions/aca/stats", nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "home-session"})
 	res, err := app.Test(req)
@@ -129,7 +129,7 @@ func TestDivisionStatisticsUsesPathCodeAndMapsErrors(t *testing.T) {
 					return home.DivisionStatistics{}, tt.serviceErr
 				},
 			}
-			app := homeTestApp(service, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}})
+			app := homeTestApp(service, auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}})
 			req := httptest.NewRequest(http.MethodGet, "/api/divisions/aca/stats", nil)
 			req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "home-session"})
 			res, err := app.Test(req)

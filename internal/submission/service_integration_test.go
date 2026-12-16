@@ -47,12 +47,12 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	topicService := topic.NewService(tx)
-	assigneeUUIDs := []uuid.UUID{users[0].UUID, users[1].UUID}
+	assigneeIDs := []uuid.UUID{users[0].ID, users[1].ID}
 	createdTopic, err := topicService.Create(context.Background(), topic.CreateInput{
-		DivisionUUID:  division.UUID,
-		CreatedByUUID: users[0].UUID,
-		Title:         "แบบส่ง BE-12 " + suffix,
-		DueDate:       "2026-10-12",
+		DivisionID:  division.ID,
+		CreatedByID: users[0].ID,
+		Title:       "แบบส่ง BE-12 " + suffix,
+		DueDate:     "2026-10-12",
 		Fields: []topic.FieldInput{
 			{Position: 1, Type: model.FieldText, Label: "ชื่อกิจกรรม", Required: true},
 			{Position: 2, Type: model.FieldNum, Label: "จำนวน", Required: true},
@@ -60,15 +60,15 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 			{Position: 4, Type: model.FieldFile, Label: "หลักฐาน", Required: true},
 			{Position: 5, Type: model.FieldPara, Label: "หมายเหตุ", Required: false},
 		},
-		AssigneeUUIDs: &assigneeUUIDs,
+		AssigneeIDs: &assigneeIDs,
 	})
 	if err != nil {
 		t.Fatalf("create topic: %v", err)
 	}
 	fileField := createdTopic.Fields[3]
 	files := []model.File{
-		newStagedFile(createdTopic.UUID, fileField.UUID, users[1].UUID, "be12/file-1.pdf", "one.pdf"),
-		newStagedFile(createdTopic.UUID, fileField.UUID, users[1].UUID, "be12/file-2.pdf", "two.pdf"),
+		newStagedFile(createdTopic.ID, fileField.ID, users[1].ID, "be12/file-1.pdf", "one.pdf"),
+		newStagedFile(createdTopic.ID, fileField.ID, users[1].ID, "be12/file-2.pdf", "two.pdf"),
 	}
 	if err := tx.Create(&files).Error; err != nil {
 		t.Fatalf("create staged files: %v", err)
@@ -79,33 +79,33 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	firstNow := time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return firstNow }
 
-	pending, err := service.ListPending(context.Background(), users[1].UUID)
+	pending, err := service.ListPending(context.Background(), users[1].ID)
 	if err != nil {
 		t.Fatalf("ListPending() error = %v", err)
 	}
-	if len(pending) != 1 || pending[0].Topic.UUID != createdTopic.UUID || pending[0].Status != StatusOverdue {
+	if len(pending) != 1 || pending[0].Topic.ID != createdTopic.ID || pending[0].Status != StatusOverdue {
 		t.Fatalf("pending = %+v", pending)
 	}
-	before, err := service.GetMine(context.Background(), createdTopic.UUID, users[1].UUID)
+	before, err := service.GetMine(context.Background(), createdTopic.ID, users[1].ID)
 	if err != nil || before.Submission != nil {
 		t.Fatalf("GetMine(before) = %+v, %v", before, err)
 	}
 
 	_, err = service.Upsert(context.Background(), UpsertInput{
-		TopicUUID: createdTopic.UUID,
-		UserUUID:  users[1].UUID,
-		Values:    map[string]json.RawMessage{},
+		TopicID: createdTopic.ID,
+		UserID:  users[1].ID,
+		Values:  map[string]json.RawMessage{},
 	})
 	var validationErr *ValidationError
 	if !errors.As(err, &validationErr) || len(validationErr.Fields) != 4 {
 		t.Fatalf("Upsert(invalid) error = %#v, want four required-field violations", err)
 	}
 
-	firstValues := validIntegrationValues(createdTopic.Fields, files[0].UUID, "กิจกรรมแรก", "หมายเหตุเดิม")
+	firstValues := validIntegrationValues(createdTopic.Fields, files[0].ID, "กิจกรรมแรก", "หมายเหตุเดิม")
 	created, err := service.Upsert(context.Background(), UpsertInput{
-		TopicUUID: createdTopic.UUID,
-		UserUUID:  users[1].UUID,
-		Values:    firstValues,
+		TopicID: createdTopic.ID,
+		UserID:  users[1].ID,
+		Values:  firstValues,
 	})
 	if err != nil {
 		t.Fatalf("Upsert(create) error = %v", err)
@@ -113,11 +113,11 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	if created.Submission == nil || created.Status == nil || *created.Status != StatusLate {
 		t.Fatalf("created detail = %+v", created)
 	}
-	firstSubmissionUUID := created.Submission.UUID
+	firstSubmissionID := created.Submission.ID
 	firstSubmittedAt := created.Submission.SubmittedAt
-	assertFileState(t, tx, files[0].UUID, model.FileAttached, &firstSubmissionUUID)
+	assertFileState(t, tx, files[0].ID, model.FileAttached, &firstSubmissionID)
 
-	pending, err = service.ListPending(context.Background(), users[1].UUID)
+	pending, err = service.ListPending(context.Background(), users[1].ID)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("ListPending(after submit) = %+v, %v", pending, err)
 	}
@@ -126,81 +126,81 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	// เมื่อผู้ใช้แก้คำตอบโดยส่งเฉพาะช่องที่ยังแสดงอยู่.
 	hiddenField := createdTopic.Fields[4]
 	hiddenAt := firstNow.Add(time.Hour)
-	if err := tx.Model(&model.TopicField{}).Where("uuid = ?", hiddenField.UUID).Update("hidden_at", hiddenAt).Error; err != nil {
+	if err := tx.Model(&model.TopicField{}).Where("uuid = ?", hiddenField.ID).Update("hidden_at", hiddenAt).Error; err != nil {
 		t.Fatalf("hide answered field: %v", err)
 	}
 	secondNow := firstNow.Add(2 * time.Hour)
 	service.now = func() time.Time { return secondNow }
-	secondValues := validIntegrationValues(createdTopic.Fields[:4], files[1].UUID, "กิจกรรมแก้ไข", "")
+	secondValues := validIntegrationValues(createdTopic.Fields[:4], files[1].ID, "กิจกรรมแก้ไข", "")
 	updated, err := service.Upsert(context.Background(), UpsertInput{
-		TopicUUID: createdTopic.UUID,
-		UserUUID:  users[1].UUID,
-		Values:    secondValues,
+		TopicID: createdTopic.ID,
+		UserID:  users[1].ID,
+		Values:  secondValues,
 	})
 	if err != nil {
 		t.Fatalf("Upsert(update) error = %v", err)
 	}
-	if updated.Submission == nil || updated.Submission.UUID != firstSubmissionUUID || !updated.Submission.SubmittedAt.Equal(firstSubmittedAt) {
+	if updated.Submission == nil || updated.Submission.ID != firstSubmissionID || !updated.Submission.SubmittedAt.Equal(firstSubmittedAt) {
 		t.Fatalf("updated submission identity/time = %+v", updated.Submission)
 	}
 	var updatedValues map[string]json.RawMessage
 	if err := json.Unmarshal(updated.Submission.Values, &updatedValues); err != nil {
 		t.Fatalf("decode updated values: %v", err)
 	}
-	if got := string(updatedValues[hiddenField.UUID.String()]); got != `"หมายเหตุเดิม"` {
+	if got := string(updatedValues[hiddenField.ID.String()]); got != `"หมายเหตุเดิม"` {
 		t.Fatalf("hidden value = %s, want preserved old value", got)
 	}
-	assertFileState(t, tx, files[0].UUID, model.FileTrashed, &firstSubmissionUUID)
-	assertFileState(t, tx, files[1].UUID, model.FileAttached, &firstSubmissionUUID)
+	assertFileState(t, tx, files[0].ID, model.FileTrashed, &firstSubmissionID)
+	assertFileState(t, tx, files[1].ID, model.FileAttached, &firstSubmissionID)
 	if !store.wasRemoved(files[0].ObjectKey) {
 		t.Fatalf("removed object %q was not deleted", files[0].ObjectKey)
 	}
 
-	if _, err := service.GetMine(context.Background(), createdTopic.UUID, users[2].UUID); !errors.Is(err, ErrNotAssignee) {
+	if _, err := service.GetMine(context.Background(), createdTopic.ID, users[2].ID); !errors.Is(err, ErrNotAssignee) {
 		t.Fatalf("GetMine(outsider) error = %v, want ErrNotAssignee", err)
 	}
-	if _, err := topicService.SetOpen(context.Background(), createdTopic.UUID, false); err != nil {
+	if _, err := topicService.SetOpen(context.Background(), createdTopic.ID, false); err != nil {
 		t.Fatalf("close topic: %v", err)
 	}
-	if _, err := service.Upsert(context.Background(), UpsertInput{TopicUUID: createdTopic.UUID, UserUUID: users[1].UUID, Values: secondValues}); !errors.Is(err, ErrTopicClosed) {
+	if _, err := service.Upsert(context.Background(), UpsertInput{TopicID: createdTopic.ID, UserID: users[1].ID, Values: secondValues}); !errors.Is(err, ErrTopicClosed) {
 		t.Fatalf("Upsert(closed) error = %v, want ErrTopicClosed", err)
 	}
 }
 
-func newStagedFile(topicUUID, fieldUUID, userUUID uuid.UUID, objectKey, name string) model.File {
+func newStagedFile(topicID, fieldID, userID uuid.UUID, objectKey, name string) model.File {
 	return model.File{
-		TopicUUID:      topicUUID,
-		FieldUUID:      fieldUUID,
-		UploadedByUUID: userUUID,
-		ObjectKey:      objectKey,
-		OriginalName:   name,
-		MimeType:       "application/pdf",
-		SizeBytes:      10,
-		Status:         model.FileStaged,
+		TopicID:      topicID,
+		FieldID:      fieldID,
+		UploadedByID: userID,
+		ObjectKey:    objectKey,
+		OriginalName: name,
+		MimeType:     "application/pdf",
+		SizeBytes:    10,
+		Status:       model.FileStaged,
 	}
 }
 
-func validIntegrationValues(fields []model.TopicField, fileUUID uuid.UUID, text, note string) map[string]json.RawMessage {
+func validIntegrationValues(fields []model.TopicField, fileID uuid.UUID, text, note string) map[string]json.RawMessage {
 	values := map[string]json.RawMessage{
-		fields[0].UUID.String(): json.RawMessage(`"` + text + `"`),
-		fields[1].UUID.String(): json.RawMessage(`12.5`),
-		fields[2].UUID.String(): json.RawMessage(`"ม.2"`),
-		fields[3].UUID.String(): json.RawMessage(`["` + fileUUID.String() + `"]`),
+		fields[0].ID.String(): json.RawMessage(`"` + text + `"`),
+		fields[1].ID.String(): json.RawMessage(`12.5`),
+		fields[2].ID.String(): json.RawMessage(`"ม.2"`),
+		fields[3].ID.String(): json.RawMessage(`["` + fileID.String() + `"]`),
 	}
 	if len(fields) > 4 && note != "" {
-		values[fields[4].UUID.String()] = json.RawMessage(`"` + note + `"`)
+		values[fields[4].ID.String()] = json.RawMessage(`"` + note + `"`)
 	}
 	return values
 }
 
-func assertFileState(t *testing.T, db *gorm.DB, fileUUID uuid.UUID, status string, submissionUUID *uuid.UUID) {
+func assertFileState(t *testing.T, db *gorm.DB, fileID uuid.UUID, status string, submissionID *uuid.UUID) {
 	t.Helper()
 	var file model.File
-	if err := db.Where("uuid = ?", fileUUID).Take(&file).Error; err != nil {
-		t.Fatalf("find file %s: %v", fileUUID, err)
+	if err := db.Where("uuid = ?", fileID).Take(&file).Error; err != nil {
+		t.Fatalf("find file %s: %v", fileID, err)
 	}
-	if file.Status != status || file.SubmissionUUID == nil || submissionUUID == nil || *file.SubmissionUUID != *submissionUUID {
-		t.Fatalf("file state = status %q submission %v, want %q/%v", file.Status, file.SubmissionUUID, status, submissionUUID)
+	if file.Status != status || file.SubmissionID == nil || submissionID == nil || *file.SubmissionID != *submissionID {
+		t.Fatalf("file state = status %q submission %v, want %q/%v", file.Status, file.SubmissionID, status, submissionID)
 	}
 }
 

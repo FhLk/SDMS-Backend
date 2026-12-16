@@ -14,13 +14,13 @@ import (
 
 type actorKey struct{}
 type actor struct {
-	UUID uuid.UUID
+	ID   uuid.UUID `gorm:"column:uuid"`
 	Name string
 }
 
 // WithActor must receive the identity from authentication, never request data.
 func WithActor(ctx context.Context, id uuid.UUID, name string) context.Context {
-	return context.WithValue(ctx, actorKey{}, actor{UUID: id, Name: name})
+	return context.WithValue(ctx, actorKey{}, actor{ID: id, Name: name})
 }
 
 // Record accepts only metadata explicitly selected by the service. Passwords,
@@ -37,10 +37,10 @@ func Record(tx *gorm.DB, action, resource string, target uuid.UUID, metadata any
 	}
 	event := model.AuditLog{Action: action, Resource: resource, ActorName: "system", Metadata: datatypes.JSON(payload)}
 	if target != uuid.Nil {
-		event.TargetUUID = &target
+		event.TargetID = &target
 	}
-	if identity, ok := tx.Statement.Context.Value(actorKey{}).(actor); ok && identity.UUID != uuid.Nil {
-		event.ActorUUID = &identity.UUID
+	if identity, ok := tx.Statement.Context.Value(actorKey{}).(actor); ok && identity.ID != uuid.Nil {
+		event.ActorID = &identity.ID
 		event.ActorName = identity.Name
 	}
 	if err := tx.Create(&event).Error; err != nil {

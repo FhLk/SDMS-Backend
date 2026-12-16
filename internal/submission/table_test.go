@@ -31,10 +31,10 @@ func TestTableRowStatusCoversUnsubmittedStates(t *testing.T) {
 }
 
 func TestTableValuesIncludesEveryActiveFieldAndExcludesUnknownKeys(t *testing.T) {
-	first := model.TopicField{UUIDModel: model.UUIDModel{UUID: uuid.New()}}
-	second := model.TopicField{UUIDModel: model.UUIDModel{UUID: uuid.New()}}
+	first := model.TopicField{IDModel: model.IDModel{ID: uuid.New()}}
+	second := model.TopicField{IDModel: model.IDModel{ID: uuid.New()}}
 	unknown := uuid.NewString()
-	stored := datatypes.JSON([]byte(`{"` + first.UUID.String() + `":"ตอบแล้ว","` + unknown + `":"ซ่อน"}`))
+	stored := datatypes.JSON([]byte(`{"` + first.ID.String() + `":"ตอบแล้ว","` + unknown + `":"ซ่อน"}`))
 
 	encoded, err := tableValues([]model.TopicField{first, second}, stored)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestTableValuesIncludesEveryActiveFieldAndExcludesUnknownKeys(t *testing.T)
 	if err := json.Unmarshal(encoded, &values); err != nil {
 		t.Fatalf("decode values: %v", err)
 	}
-	if len(values) != 2 || string(values[first.UUID.String()]) != `"ตอบแล้ว"` || string(values[second.UUID.String()]) != "null" {
+	if len(values) != 2 || string(values[first.ID.String()]) != `"ตอบแล้ว"` || string(values[second.ID.String()]) != "null" {
 		t.Fatalf("values = %s", encoded)
 	}
 	if _, exists := values[unknown]; exists {
@@ -54,7 +54,7 @@ func TestTableValuesIncludesEveryActiveFieldAndExcludesUnknownKeys(t *testing.T)
 
 func TestListTopicTableRejectsInvalidFilterBeforeDatabase(t *testing.T) {
 	service := NewService(nil, nil)
-	_, err := service.ListTopicTable(t.Context(), uuid.New(), auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}}}, "late")
+	_, err := service.ListTopicTable(t.Context(), uuid.New(), auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}}}, "late")
 	var validationErr *ValidationError
 	if !errors.As(err, &validationErr) || len(validationErr.Fields) != 1 || validationErr.Fields[0].Field != "status" {
 		t.Fatalf("error = %#v, want status ValidationError", err)

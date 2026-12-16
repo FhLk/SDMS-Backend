@@ -76,7 +76,7 @@ func Create(ctx context.Context, db *gorm.DB, input CreateInput) (*model.User, e
 			}
 			return fmt.Errorf("create admin: %w", err)
 		}
-		return audit.Record(tx, "user.created", "user", user.UUID, map[string]any{"is_admin": true, "is_exec": false})
+		return audit.Record(tx, "user.created", "user", user.ID, map[string]any{"is_admin": true, "is_exec": false})
 	}); err != nil {
 		return nil, err
 	}

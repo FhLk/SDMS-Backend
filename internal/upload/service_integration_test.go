@@ -63,17 +63,17 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("reload outsider: %v", err)
 	}
 	topicService := topic.NewService(tx)
-	assigneeUUIDs := []uuid.UUID{user.UUID}
+	assigneeIDs := []uuid.UUID{user.ID}
 	createdTopic, err := topicService.Create(context.Background(), topic.CreateInput{
-		DivisionUUID:  division.UUID,
-		CreatedByUUID: user.UUID,
-		Title:         "เอกสาร BE-11 " + suffix,
-		DueDate:       "2026-10-31",
+		DivisionID:  division.ID,
+		CreatedByID: user.ID,
+		Title:       "เอกสาร BE-11 " + suffix,
+		DueDate:     "2026-10-31",
 		Fields: []topic.FieldInput{
 			{Position: 1, Type: model.FieldFile, Label: "หลักฐาน", Required: true},
 			{Position: 2, Type: model.FieldText, Label: "หมายเหตุ", Required: false},
 		},
-		AssigneeUUIDs: &assigneeUUIDs,
+		AssigneeIDs: &assigneeIDs,
 	})
 	if err != nil {
 		t.Fatalf("create topic: %v", err)
@@ -82,18 +82,18 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(tx, store, 24*time.Hour)
 	uploaded, err := service.Upload(context.Background(), UploadInput{
-		TopicUUID:      createdTopic.UUID,
-		FieldUUID:      createdTopic.Fields[0].UUID,
-		UploadedByUUID: user.UUID,
-		OriginalName:   `C:\fakepath\หลักฐาน.PDF`,
-		MimeType:       "application/pdf",
-		SizeHint:       8,
-		Content:        strings.NewReader("document"),
+		TopicID:      createdTopic.ID,
+		FieldID:      createdTopic.Fields[0].ID,
+		UploadedByID: user.ID,
+		OriginalName: `C:\fakepath\หลักฐาน.PDF`,
+		MimeType:     "application/pdf",
+		SizeHint:     8,
+		Content:      strings.NewReader("document"),
 	})
 	if err != nil {
 		t.Fatalf("Upload() error = %v", err)
 	}
-	if uploaded.UUID == uuid.Nil || uploaded.Status != model.FileStaged || uploaded.SizeBytes != 8 {
+	if uploaded.ID == uuid.Nil || uploaded.Status != model.FileStaged || uploaded.SizeBytes != 8 {
 		t.Fatalf("uploaded file = %+v", uploaded)
 	}
 	if uploaded.OriginalName != "หลักฐาน.PDF" || !strings.HasSuffix(store.lastPutName(), ".pdf") {
@@ -107,54 +107,54 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("folder IDs = %v, want year/division hierarchy", store.folderIDs())
 	}
 	var persisted model.File
-	if err := tx.Where("uuid = ?", uploaded.UUID).Take(&persisted).Error; err != nil {
+	if err := tx.Where("uuid = ?", uploaded.ID).Take(&persisted).Error; err != nil {
 		t.Fatalf("find uploaded metadata: %v", err)
 	}
-	if persisted.SubmissionUUID != nil || persisted.Status != model.FileStaged {
+	if persisted.SubmissionID != nil || persisted.Status != model.FileStaged {
 		t.Fatalf("persisted file = %+v", persisted)
 	}
 
 	_, err = service.Upload(context.Background(), UploadInput{
-		TopicUUID:      createdTopic.UUID,
-		FieldUUID:      createdTopic.Fields[0].UUID,
-		UploadedByUUID: outsider.UUID,
-		OriginalName:   "forbidden.pdf",
-		MimeType:       "application/pdf",
-		SizeHint:       1,
-		Content:        strings.NewReader("x"),
+		TopicID:      createdTopic.ID,
+		FieldID:      createdTopic.Fields[0].ID,
+		UploadedByID: outsider.ID,
+		OriginalName: "forbidden.pdf",
+		MimeType:     "application/pdf",
+		SizeHint:     1,
+		Content:      strings.NewReader("x"),
 	})
 	if !errors.Is(err, ErrNotAssignee) {
 		t.Fatalf("Upload(outsider) error = %v, want ErrNotAssignee", err)
 	}
 
 	downloadable, err := service.Upload(context.Background(), UploadInput{
-		TopicUUID:      createdTopic.UUID,
-		FieldUUID:      createdTopic.Fields[0].UUID,
-		UploadedByUUID: user.UUID,
-		OriginalName:   "download.pdf",
-		MimeType:       "application/pdf",
-		SizeHint:       15,
-		Content:        strings.NewReader("download-stream"),
+		TopicID:      createdTopic.ID,
+		FieldID:      createdTopic.Fields[0].ID,
+		UploadedByID: user.ID,
+		OriginalName: "download.pdf",
+		MimeType:     "application/pdf",
+		SizeHint:     15,
+		Content:      strings.NewReader("download-stream"),
 	})
 	if err != nil {
 		t.Fatalf("Upload(download fixture) error = %v", err)
 	}
 	submission := model.Submission{
-		TopicUUID:   createdTopic.UUID,
-		UserUUID:    user.UUID,
+		TopicID:     createdTopic.ID,
+		UserID:      user.ID,
 		SubmittedAt: time.Now().UTC(),
 	}
 	if err := tx.Create(&submission).Error; err != nil {
 		t.Fatalf("create download submission: %v", err)
 	}
-	if err := tx.Model(&model.File{}).Where("uuid = ?", downloadable.UUID).Updates(map[string]any{
+	if err := tx.Model(&model.File{}).Where("uuid = ?", downloadable.ID).Updates(map[string]any{
 		"status":          model.FileAttached,
-		"submission_uuid": submission.UUID,
+		"submission_uuid": submission.ID,
 	}).Error; err != nil {
 		t.Fatalf("attach download file: %v", err)
 	}
 
-	publicDownload, err := service.Open(context.Background(), downloadable.UUID, auth.Profile{User: outsider})
+	publicDownload, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: outsider})
 	if err != nil {
 		t.Fatalf("Open(public file as authenticated outsider) error = %v", err)
 	}
@@ -169,45 +169,45 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("public download = %q, want %q", got, want)
 	}
 
-	if err := tx.Model(&model.Topic{}).Where("uuid = ?", createdTopic.UUID).Update("is_secret", true).Error; err != nil {
+	if err := tx.Model(&model.Topic{}).Where("uuid = ?", createdTopic.ID).Update("is_secret", true).Error; err != nil {
 		t.Fatalf("make topic secret: %v", err)
 	}
-	if _, err := service.Open(context.Background(), downloadable.UUID, auth.Profile{User: outsider}); !errors.Is(err, ErrFileForbidden) {
+	if _, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: outsider}); !errors.Is(err, ErrFileForbidden) {
 		t.Fatalf("Open(secret file as outsider) error = %v, want ErrFileForbidden", err)
 	}
-	if _, err := service.Open(context.Background(), downloadable.UUID, auth.Profile{User: model.User{
-		UUIDModel: model.UUIDModel{UUID: outsider.UUID},
-		IsAdmin:   true,
+	if _, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: model.User{
+		IDModel: model.IDModel{ID: outsider.ID},
+		IsAdmin: true,
 	}}); !errors.Is(err, ErrFileForbidden) {
 		t.Fatalf("Open(secret file as admin only) error = %v, want ErrFileForbidden", err)
 	}
-	ownerDownload, err := service.Open(context.Background(), downloadable.UUID, auth.Profile{User: user})
+	ownerDownload, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: user})
 	if err != nil {
 		t.Fatalf("Open(secret own file) error = %v", err)
 	}
 	_ = ownerDownload.Content.Close()
-	executiveDownload, err := service.Open(context.Background(), downloadable.UUID, auth.Profile{User: model.User{
-		UUIDModel: model.UUIDModel{UUID: outsider.UUID},
-		IsExec:    true,
+	executiveDownload, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: model.User{
+		IDModel: model.IDModel{ID: outsider.ID},
+		IsExec:  true,
 	}})
 	if err != nil {
 		t.Fatalf("Open(secret file as executive) error = %v", err)
 	}
 	_ = executiveDownload.Content.Close()
-	if _, err := service.Open(context.Background(), uploaded.UUID, auth.Profile{User: user}); !errors.Is(err, ErrFileNotFound) {
+	if _, err := service.Open(context.Background(), uploaded.ID, auth.Profile{User: user}); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("Open(staged file) error = %v, want ErrFileNotFound", err)
 	}
 
-	if err := service.Delete(context.Background(), uploaded.UUID, outsider.UUID); !errors.Is(err, ErrFileForbidden) {
+	if err := service.Delete(context.Background(), uploaded.ID, outsider.ID); !errors.Is(err, ErrFileForbidden) {
 		t.Fatalf("Delete(outsider) error = %v, want ErrFileForbidden", err)
 	}
-	if err := service.Delete(context.Background(), uploaded.UUID, user.UUID); err != nil {
+	if err := service.Delete(context.Background(), uploaded.ID, user.ID); err != nil {
 		t.Fatalf("Delete(owner) error = %v", err)
 	}
 	if !store.wasTrashed(uploaded.ObjectKey) {
 		t.Fatalf("file %q was not trashed", uploaded.ObjectKey)
 	}
-	if err := tx.Select("status").Where("uuid = ?", uploaded.UUID).Take(&persisted).Error; err != nil {
+	if err := tx.Select("status").Where("uuid = ?", uploaded.ID).Take(&persisted).Error; err != nil {
 		t.Fatalf("reload deleted metadata: %v", err)
 	}
 	if persisted.Status != model.FileTrashed {
@@ -215,20 +215,20 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	expired, err := service.Upload(context.Background(), UploadInput{
-		TopicUUID:      createdTopic.UUID,
-		FieldUUID:      createdTopic.Fields[0].UUID,
-		UploadedByUUID: user.UUID,
-		OriginalName:   "expired.txt",
-		MimeType:       "text/plain",
-		SizeHint:       3,
-		Content:        strings.NewReader("old"),
+		TopicID:      createdTopic.ID,
+		FieldID:      createdTopic.Fields[0].ID,
+		UploadedByID: user.ID,
+		OriginalName: "expired.txt",
+		MimeType:     "text/plain",
+		SizeHint:     3,
+		Content:      strings.NewReader("old"),
 	})
 	if err != nil {
 		t.Fatalf("Upload(expired fixture) error = %v", err)
 	}
 	fixedNow := time.Date(2026, time.October, 13, 12, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return fixedNow }
-	if err := tx.Model(&model.File{}).Where("uuid = ?", expired.UUID).
+	if err := tx.Model(&model.File{}).Where("uuid = ?", expired.ID).
 		Update("created_at", fixedNow.Add(-25*time.Hour)).Error; err != nil {
 		t.Fatalf("age staged upload: %v", err)
 	}

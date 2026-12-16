@@ -24,7 +24,7 @@ type searchHandler struct {
 }
 
 type searchTopicResponse struct {
-	UUID         uuid.UUID        `json:"uuid"`
+	ID           uuid.UUID        `json:"topic_id"`
 	Title        string           `json:"title"`
 	Division     divisionResponse `json:"division"`
 	AcademicYear int16            `json:"academic_year"`
@@ -35,7 +35,7 @@ type searchTopicResponse struct {
 }
 
 type searchUserResponse struct {
-	UUID      uuid.UUID `json:"uuid"`
+	ID        uuid.UUID `json:"user_id"`
 	Username  string    `json:"username"`
 	Prefix    string    `json:"prefix"`
 	FirstName string    `json:"first_name"`
@@ -44,8 +44,8 @@ type searchUserResponse struct {
 }
 
 type searchFileResponse struct {
-	UUID         uuid.UUID `json:"uuid"`
-	FieldUUID    uuid.UUID `json:"field_uuid"`
+	ID           uuid.UUID `json:"file_id"`
+	FieldID      uuid.UUID `json:"field_id"`
 	OriginalName string    `json:"original_name"`
 	MimeType     string    `json:"mime_type"`
 	SizeBytes    int64     `json:"size_bytes"`
@@ -54,14 +54,14 @@ type searchFileResponse struct {
 }
 
 type searchItemResponse struct {
-	SubmissionUUID uuid.UUID            `json:"submission_uuid"`
-	Topic          searchTopicResponse  `json:"topic"`
-	SubmittedBy    searchUserResponse   `json:"submitted_by"`
-	Values         json.RawMessage      `json:"values"`
-	Files          []searchFileResponse `json:"files"`
-	Status         string               `json:"status"`
-	SubmittedAt    time.Time            `json:"submitted_at"`
-	UpdatedAt      time.Time            `json:"updated_at"`
+	SubmissionID uuid.UUID            `json:"submission_id"`
+	Topic        searchTopicResponse  `json:"topic"`
+	SubmittedBy  searchUserResponse   `json:"submitted_by"`
+	Values       json.RawMessage      `json:"values"`
+	Files        []searchFileResponse `json:"files"`
+	Status       string               `json:"status"`
+	SubmittedAt  time.Time            `json:"submitted_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
 }
 
 type searchPaginationResponse struct {
@@ -108,7 +108,7 @@ func parseSearchInput(c fiber.Ctx, profile auth.Profile) (searchdomain.Input, er
 	if err != nil {
 		return searchdomain.Input{}, err
 	}
-	by, err := parseOptionalSearchUUID(c.Query("by"))
+	by, err := parseOptionalSearchID(c.Query("by"))
 	if err != nil {
 		return searchdomain.Input{}, err
 	}
@@ -145,7 +145,7 @@ func parseOptionalSearchInt16(value, field, message string) (*int16, error) {
 	return &result, nil
 }
 
-func parseOptionalSearchUUID(value string) (*uuid.UUID, error) {
+func parseOptionalSearchID(value string) (*uuid.UUID, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil, nil
@@ -196,8 +196,8 @@ func newSearchResponse(result searchdomain.Result) searchResponse {
 		files := make([]searchFileResponse, 0, len(item.Files))
 		for _, file := range item.Files {
 			files = append(files, searchFileResponse{
-				UUID:         file.UUID,
-				FieldUUID:    file.FieldUUID,
+				ID:           file.ID,
+				FieldID:      file.FieldID,
 				OriginalName: file.OriginalName,
 				MimeType:     file.MimeType,
 				SizeBytes:    file.SizeBytes,
@@ -206,12 +206,12 @@ func newSearchResponse(result searchdomain.Result) searchResponse {
 			})
 		}
 		items = append(items, searchItemResponse{
-			SubmissionUUID: item.SubmissionUUID,
+			SubmissionID: item.SubmissionID,
 			Topic: searchTopicResponse{
-				UUID:  item.Topic.UUID,
+				ID:    item.Topic.ID,
 				Title: item.Topic.Title,
 				Division: divisionResponse{
-					UUID:      item.Topic.Division.UUID,
+					ID:        item.Topic.Division.ID,
 					Code:      item.Topic.Division.Code,
 					Name:      item.Topic.Division.Name,
 					ShortName: item.Topic.Division.ShortName,
@@ -223,7 +223,7 @@ func newSearchResponse(result searchdomain.Result) searchResponse {
 				IsSecret:     item.Topic.IsSecret,
 			},
 			SubmittedBy: searchUserResponse{
-				UUID:      item.SubmittedBy.UUID,
+				ID:        item.SubmittedBy.ID,
 				Username:  item.SubmittedBy.Username,
 				Prefix:    item.SubmittedBy.Prefix,
 				FirstName: item.SubmittedBy.FirstName,
@@ -256,10 +256,10 @@ func newSearchResponse(result searchdomain.Result) searchResponse {
 
 func newSearchTopicResponse(topic searchdomain.Topic) searchTopicResponse {
 	return searchTopicResponse{
-		UUID:  topic.UUID,
+		ID:    topic.ID,
 		Title: topic.Title,
 		Division: divisionResponse{
-			UUID:      topic.Division.UUID,
+			ID:        topic.Division.ID,
 			Code:      topic.Division.Code,
 			Name:      topic.Division.Name,
 			ShortName: topic.Division.ShortName,

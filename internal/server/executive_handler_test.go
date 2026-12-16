@@ -34,7 +34,7 @@ func TestExecutiveReportRoutesEnforceRolesAndFilters(t *testing.T) {
 			if token == "" {
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}
-			return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}, IsAdmin: token == "admin" || token == "both", IsExec: token == "executive" || token == "both"}}, nil
+			return auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}, IsAdmin: token == "admin" || token == "both", IsExec: token == "executive" || token == "both"}}, nil
 		}}, AuthConfig: testAuthConfig(),
 		ExecutiveReports: fakeExecutiveReports{report: func(_ context.Context, profile auth.Profile, filter executive.Filter) (executive.Report, error) {
 			called++

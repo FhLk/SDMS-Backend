@@ -13,25 +13,25 @@ import (
 
 func TestNormalizeSubmissionValuesAcceptsEveryFieldType(t *testing.T) {
 	fields := validationTestFields()
-	fileUUID := uuid.New()
+	fileID := uuid.New()
 	values := map[string]json.RawMessage{
-		fields[0].UUID.String(): json.RawMessage(`"  ข้อความ  "`),
-		fields[1].UUID.String(): json.RawMessage(`"รายละเอียด"`),
-		fields[2].UUID.String(): json.RawMessage(`12.5`),
-		fields[3].UUID.String(): json.RawMessage(`"2026-10-13"`),
-		fields[4].UUID.String(): json.RawMessage(`"ม.2"`),
-		fields[5].UUID.String(): json.RawMessage(`["` + fileUUID.String() + `"]`),
-		fields[6].UUID.String(): json.RawMessage(`"https://drive.google.com/file/d/example/view"`),
+		fields[0].ID.String(): json.RawMessage(`"  ข้อความ  "`),
+		fields[1].ID.String(): json.RawMessage(`"รายละเอียด"`),
+		fields[2].ID.String(): json.RawMessage(`12.5`),
+		fields[3].ID.String(): json.RawMessage(`"2026-10-13"`),
+		fields[4].ID.String(): json.RawMessage(`"ม.2"`),
+		fields[5].ID.String(): json.RawMessage(`["` + fileID.String() + `"]`),
+		fields[6].ID.String(): json.RawMessage(`"https://drive.google.com/file/d/example/view"`),
 	}
 
 	normalized, references, violations := normalizeSubmissionValues(values, fields)
 	if len(violations) != 0 {
 		t.Fatalf("violations = %+v, want none", violations)
 	}
-	if got := string(normalized[fields[0].UUID.String()]); got != `"ข้อความ"` {
+	if got := string(normalized[fields[0].ID.String()]); got != `"ข้อความ"` {
 		t.Fatalf("normalized text = %s, want trimmed value", got)
 	}
-	if len(references) != 1 || references[0].UUID != fileUUID || references[0].FieldUUID != fields[5].UUID {
+	if len(references) != 1 || references[0].ID != fileID || references[0].FieldID != fields[5].ID {
 		t.Fatalf("file references = %+v", references)
 	}
 }
@@ -40,14 +40,14 @@ func TestNormalizeSubmissionValuesReturnsAllFieldViolations(t *testing.T) {
 	fields := validationTestFields()
 	unknown := uuid.NewString()
 	values := map[string]json.RawMessage{
-		unknown:                 json.RawMessage(`true`),
-		fields[0].UUID.String(): json.RawMessage(`"   "`),
-		fields[1].UUID.String(): json.RawMessage(`123`),
-		fields[2].UUID.String(): json.RawMessage(`"12"`),
-		fields[3].UUID.String(): json.RawMessage(`"2026-02-30"`),
-		fields[4].UUID.String(): json.RawMessage(`"ม.9"`),
-		fields[5].UUID.String(): json.RawMessage(`["not-a-uuid"]`),
-		fields[6].UUID.String(): json.RawMessage(`"javascript:alert(1)"`),
+		unknown:               json.RawMessage(`true`),
+		fields[0].ID.String(): json.RawMessage(`"   "`),
+		fields[1].ID.String(): json.RawMessage(`123`),
+		fields[2].ID.String(): json.RawMessage(`"12"`),
+		fields[3].ID.String(): json.RawMessage(`"2026-02-30"`),
+		fields[4].ID.String(): json.RawMessage(`"ม.9"`),
+		fields[5].ID.String(): json.RawMessage(`["not-a-uuid"]`),
+		fields[6].ID.String(): json.RawMessage(`"javascript:alert(1)"`),
 	}
 
 	_, _, violations := normalizeSubmissionValues(values, fields)
@@ -58,18 +58,18 @@ func TestNormalizeSubmissionValuesReturnsAllFieldViolations(t *testing.T) {
 	for _, violation := range violations {
 		seen[violation.Field] = true
 	}
-	if !seen["values."+unknown] || !seen["values."+fields[0].UUID.String()] || !seen["values."+fields[5].UUID.String()] {
+	if !seen["values."+unknown] || !seen["values."+fields[0].ID.String()] || !seen["values."+fields[5].ID.String()] {
 		t.Fatalf("violation paths = %+v", seen)
 	}
 }
 
 func TestNormalizeSubmissionValuesOmitsBlankOptionalField(t *testing.T) {
 	field := model.TopicField{
-		UUIDModel: model.UUIDModel{UUID: uuid.New()},
-		Type:      model.FieldText,
-		Required:  false,
+		IDModel:  model.IDModel{ID: uuid.New()},
+		Type:     model.FieldText,
+		Required: false,
 	}
-	values := map[string]json.RawMessage{field.UUID.String(): json.RawMessage(`"  "`)}
+	values := map[string]json.RawMessage{field.ID.String(): json.RawMessage(`"  "`)}
 	normalized, _, violations := normalizeSubmissionValues(values, []model.TopicField{field})
 	if len(violations) != 0 || len(normalized) != 0 {
 		t.Fatalf("normalized/violations = %+v / %+v, want empty", normalized, violations)
@@ -91,18 +91,18 @@ func TestSubmissionStatusUsesBangkokCalendarDate(t *testing.T) {
 func validationTestFields() []model.TopicField {
 	choiceOptions, _ := json.Marshal([]string{"ม.1", "ม.2"})
 	return []model.TopicField{
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldText, Required: true},
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldPara, Required: true},
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldNum, Required: true},
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldDate, Required: true},
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldChoice, Required: true, Options: datatypes.JSON(choiceOptions)},
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldFile, Required: true},
-		{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldLink, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldText, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldPara, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldNum, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldDate, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldChoice, Required: true, Options: datatypes.JSON(choiceOptions)},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldFile, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldLink, Required: true},
 	}
 }
 
 func TestLinkValuesValidation(t *testing.T) {
-	field := model.TopicField{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Type: model.FieldLink, Required: true}
+	field := model.TopicField{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldLink, Required: true}
 	for _, value := range []string{
 		"https://drive.google.com/file/d/example/view?usp=sharing&resourcekey=a%2Fb#preview",
 		"https://docs.google.com/document/d/example/edit",
@@ -138,7 +138,7 @@ func TestLinkValuesValidation(t *testing.T) {
 		}
 	}
 	for _, raw := range []json.RawMessage{json.RawMessage(`" "`), json.RawMessage(`null`)} {
-		values := map[string]json.RawMessage{field.UUID.String(): raw}
+		values := map[string]json.RawMessage{field.ID.String(): raw}
 		if _, _, violations := normalizeSubmissionValues(values, []model.TopicField{field}); len(violations) != 1 {
 			t.Fatalf("required blank link: %v", violations)
 		}

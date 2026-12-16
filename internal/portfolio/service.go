@@ -46,7 +46,7 @@ func (e *ValidationError) Error() string {
 type ListInput struct {
 	Semester *int16
 	Division string
-	UserUUID uuid.UUID
+	UserID   uuid.UUID `gorm:"column:user_uuid"`
 	Year     *int16
 	Query    string
 }
@@ -54,13 +54,13 @@ type ListInput struct {
 type ArchiveInput struct {
 	Semester *int16
 	Division string
-	UserUUID uuid.UUID
+	UserID   uuid.UUID `gorm:"column:user_uuid"`
 	Year     *int16
 }
 
 type File struct {
-	UUID         uuid.UUID
-	FieldUUID    uuid.UUID
+	ID           uuid.UUID `gorm:"column:uuid"`
+	FieldID      uuid.UUID `gorm:"column:field_uuid"`
 	OriginalName string
 	MimeType     string
 	SizeBytes    int64
@@ -69,8 +69,8 @@ type File struct {
 }
 
 type Submission struct {
-	UUID        uuid.UUID
-	TopicUUID   uuid.UUID
+	ID          uuid.UUID `gorm:"column:uuid"`
+	TopicID     uuid.UUID `gorm:"column:topic_uuid"`
 	TopicTitle  string
 	Division    model.Division
 	Semester    int16
@@ -114,37 +114,37 @@ func NewService(db *gorm.DB, store objectReader) *Service {
 }
 
 type submissionRow struct {
-	SubmissionUUID uuid.UUID
-	TopicUUID      uuid.UUID
-	Values         datatypes.JSON
-	SubmittedAt    time.Time
-	UpdatedAt      time.Time
-	TopicTitle     string
-	DueDate        time.Time
-	Semester       int16
-	IsOpen         bool
-	IsSecret       bool
-	DivisionUUID   uuid.UUID
-	DivisionCode   string
-	DivisionName   string
-	DivisionShort  string
-	DivisionOrder  int16
-	AcademicYear   int16
+	SubmissionID  uuid.UUID `gorm:"column:submission_uuid"`
+	TopicID       uuid.UUID `gorm:"column:topic_uuid"`
+	Values        datatypes.JSON
+	SubmittedAt   time.Time
+	UpdatedAt     time.Time
+	TopicTitle    string
+	DueDate       time.Time
+	Semester      int16
+	IsOpen        bool
+	IsSecret      bool
+	DivisionID    uuid.UUID `gorm:"column:division_uuid"`
+	DivisionCode  string
+	DivisionName  string
+	DivisionShort string
+	DivisionOrder int16
+	AcademicYear  int16
 }
 
 type submissionFileRow struct {
-	SubmissionUUID uuid.UUID
-	FileUUID       uuid.UUID
-	FieldUUID      uuid.UUID
-	OriginalName   string
-	MimeType       string
-	SizeBytes      int64
-	Position       int16
-	CreatedAt      time.Time
+	SubmissionID uuid.UUID `gorm:"column:submission_uuid"`
+	FileID       uuid.UUID `gorm:"column:file_uuid"`
+	FieldID      uuid.UUID `gorm:"column:field_uuid"`
+	OriginalName string
+	MimeType     string
+	SizeBytes    int64
+	Position     int16
+	CreatedAt    time.Time
 }
 
 type archiveFileRow struct {
-	FileUUID     uuid.UUID
+	FileID       uuid.UUID `gorm:"column:file_uuid"`
 	ObjectKey    string
 	OriginalName string
 	CreatedAt    time.Time
@@ -163,11 +163,11 @@ func (s *Service) List(ctx context.Context, input ListInput) (Portfolio, error) 
 
 	portfolio := Portfolio{Years: make([]YearGroup, 0)}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		rows, err := listSubmissionRows(filterScope(tx, input.Semester, input.Division), input.UserUUID, input.Year, query)
+		rows, err := listSubmissionRows(filterScope(tx, input.Semester, input.Division), input.UserID, input.Year, query)
 		if err != nil {
 			return err
 		}
-		files, err := listSubmissionFiles(tx, submissionUUIDs(rows))
+		files, err := listSubmissionFiles(tx, submissionIDs(rows))
 		if err != nil {
 			return err
 		}
@@ -190,7 +190,7 @@ func (s *Service) OpenArchive(ctx context.Context, input ArchiveInput) (Archive,
 		return Archive{}, ErrStorageUnavailable
 	}
 
-	files, err := listArchiveFiles(filterScope(s.db.WithContext(ctx), input.Semester, input.Division), input.UserUUID, input.Year)
+	files, err := listArchiveFiles(filterScope(s.db.WithContext(ctx), input.Semester, input.Division), input.UserID, input.Year)
 	if err != nil {
 		return Archive{}, err
 	}
@@ -209,7 +209,7 @@ func validateListInput(input ListInput) (string, error) {
 	if err := validateScope(input.Semester, input.Division); err != nil {
 		return "", err
 	}
-	if input.UserUUID == uuid.Nil {
+	if input.UserID == uuid.Nil {
 		return "", ErrInvalidUser
 	}
 	if err := validateYear(input.Year); err != nil {
@@ -226,7 +226,7 @@ func validateArchiveInput(input ArchiveInput) error {
 	if err := validateScope(input.Semester, input.Division); err != nil {
 		return err
 	}
-	if input.UserUUID == uuid.Nil {
+	if input.UserID == uuid.Nil {
 		return ErrInvalidUser
 	}
 	return validateYear(input.Year)
@@ -258,7 +258,7 @@ func filterScope(db *gorm.DB, semester *int16, division string) *gorm.DB {
 	return db
 }
 
-func listSubmissionRows(db *gorm.DB, userUUID uuid.UUID, year *int16, search string) ([]submissionRow, error) {
+func listSubmissionRows(db *gorm.DB, userID uuid.UUID, year *int16, search string) ([]submissionRow, error) {
 	rows := make([]submissionRow, 0)
 	query := db.Table("submissions").
 		Select(`
@@ -281,7 +281,7 @@ func listSubmissionRows(db *gorm.DB, userUUID uuid.UUID, year *int16, search str
 		Joins("JOIN topics ON topics.uuid = submissions.topic_uuid").
 		Joins("JOIN divisions ON divisions.uuid = topics.division_uuid").
 		Joins("JOIN academic_years ON academic_years.uuid = topics.academic_year_uuid").
-		Where("submissions.user_uuid = ?", userUUID)
+		Where("submissions.user_uuid = ?", userID)
 	if year != nil {
 		query = query.Where("academic_years.year = ?", *year)
 	}
@@ -307,9 +307,9 @@ func listSubmissionRows(db *gorm.DB, userUUID uuid.UUID, year *int16, search str
 	return rows, nil
 }
 
-func listSubmissionFiles(db *gorm.DB, submissionUUIDs []uuid.UUID) ([]submissionFileRow, error) {
+func listSubmissionFiles(db *gorm.DB, submissionIDs []uuid.UUID) ([]submissionFileRow, error) {
 	rows := make([]submissionFileRow, 0)
-	if len(submissionUUIDs) == 0 {
+	if len(submissionIDs) == 0 {
 		return rows, nil
 	}
 	err := db.Table("files").
@@ -322,7 +322,7 @@ func listSubmissionFiles(db *gorm.DB, submissionUUIDs []uuid.UUID) ([]submission
 			files.size_bytes,
 			files.position,
 			files.created_at`).
-		Where("files.submission_uuid IN ? AND files.status = ?", submissionUUIDs, model.FileAttached).
+		Where("files.submission_uuid IN ? AND files.status = ?", submissionIDs, model.FileAttached).
 		Order("files.submission_uuid, files.position, files.created_at, files.uuid").
 		Scan(&rows).Error
 	if err != nil {
@@ -331,7 +331,7 @@ func listSubmissionFiles(db *gorm.DB, submissionUUIDs []uuid.UUID) ([]submission
 	return rows, nil
 }
 
-func listArchiveFiles(db *gorm.DB, userUUID uuid.UUID, year *int16) ([]archiveFileRow, error) {
+func listArchiveFiles(db *gorm.DB, userID uuid.UUID, year *int16) ([]archiveFileRow, error) {
 	rows := make([]archiveFileRow, 0)
 	query := db.Table("files").
 		Select(`
@@ -346,7 +346,7 @@ func listArchiveFiles(db *gorm.DB, userUUID uuid.UUID, year *int16) ([]archiveFi
 		Joins("JOIN topics ON topics.uuid = submissions.topic_uuid AND topics.uuid = files.topic_uuid").
 		Joins("JOIN divisions ON divisions.uuid = topics.division_uuid").
 		Joins("JOIN academic_years ON academic_years.uuid = topics.academic_year_uuid").
-		Where("submissions.user_uuid = ? AND files.status = ?", userUUID, model.FileAttached)
+		Where("submissions.user_uuid = ? AND files.status = ?", userID, model.FileAttached)
 	if year != nil {
 		query = query.Where("academic_years.year = ?", *year)
 	}
@@ -359,10 +359,10 @@ func listArchiveFiles(db *gorm.DB, userUUID uuid.UUID, year *int16) ([]archiveFi
 	return rows, nil
 }
 
-func submissionUUIDs(rows []submissionRow) []uuid.UUID {
+func submissionIDs(rows []submissionRow) []uuid.UUID {
 	values := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
-		values = append(values, row.SubmissionUUID)
+		values = append(values, row.SubmissionID)
 	}
 	return values
 }
@@ -370,9 +370,9 @@ func submissionUUIDs(rows []submissionRow) []uuid.UUID {
 func buildPortfolio(rows []submissionRow, fileRows []submissionFileRow) Portfolio {
 	filesBySubmission := make(map[uuid.UUID][]File)
 	for _, row := range fileRows {
-		filesBySubmission[row.SubmissionUUID] = append(filesBySubmission[row.SubmissionUUID], File{
-			UUID:         row.FileUUID,
-			FieldUUID:    row.FieldUUID,
+		filesBySubmission[row.SubmissionID] = append(filesBySubmission[row.SubmissionID], File{
+			ID:           row.FileID,
+			FieldID:      row.FieldID,
 			OriginalName: row.OriginalName,
 			MimeType:     row.MimeType,
 			SizeBytes:    row.SizeBytes,
@@ -389,18 +389,18 @@ func buildPortfolio(rows []submissionRow, fileRows []submissionFileRow) Portfoli
 				Submissions:  make([]Submission, 0),
 			})
 		}
-		files := filesBySubmission[row.SubmissionUUID]
+		files := filesBySubmission[row.SubmissionID]
 		if files == nil {
 			files = make([]File, 0)
 		}
 		portfolio.Years[len(portfolio.Years)-1].Submissions = append(
 			portfolio.Years[len(portfolio.Years)-1].Submissions,
 			Submission{
-				UUID:       row.SubmissionUUID,
-				TopicUUID:  row.TopicUUID,
+				ID:         row.SubmissionID,
+				TopicID:    row.TopicID,
 				TopicTitle: row.TopicTitle,
 				Division: model.Division{
-					UUIDModel: model.UUIDModel{UUID: row.DivisionUUID},
+					IDModel:   model.IDModel{ID: row.DivisionID},
 					Code:      row.DivisionCode,
 					Name:      row.DivisionName,
 					ShortName: row.DivisionShort,
@@ -472,7 +472,7 @@ func writeArchive(ctx context.Context, writer *zip.Writer, store objectReader, f
 		}
 		content, err := store.Open(ctx, file.ObjectKey)
 		if err != nil {
-			return fmt.Errorf("open archive file %s: %w", file.FileUUID, err)
+			return fmt.Errorf("open archive file %s: %w", file.FileID, err)
 		}
 
 		header := &zip.FileHeader{
@@ -486,22 +486,22 @@ func writeArchive(ctx context.Context, writer *zip.Writer, store objectReader, f
 		entry, createErr := writer.CreateHeader(header)
 		if createErr != nil {
 			_ = content.Close()
-			return fmt.Errorf("create ZIP entry for file %s: %w", file.FileUUID, createErr)
+			return fmt.Errorf("create ZIP entry for file %s: %w", file.FileID, createErr)
 		}
 		_, copyErr := io.CopyBuffer(entry, content, buffer)
 		closeErr := content.Close()
 		if copyErr != nil {
-			return fmt.Errorf("stream archive file %s: %w", file.FileUUID, copyErr)
+			return fmt.Errorf("stream archive file %s: %w", file.FileID, copyErr)
 		}
 		if closeErr != nil {
-			return fmt.Errorf("close archive file %s: %w", file.FileUUID, closeErr)
+			return fmt.Errorf("close archive file %s: %w", file.FileID, closeErr)
 		}
 	}
 	return nil
 }
 
 func archiveEntryName(file archiveFileRow) string {
-	filename := file.FileUUID.String() + "_" + safePathSegment(file.OriginalName, "file")
+	filename := file.FileID.String() + "_" + safePathSegment(file.OriginalName, "file")
 	return strings.Join([]string{
 		fmt.Sprintf("%d", file.AcademicYear),
 		safePathSegment(file.DivisionCode, "division"),

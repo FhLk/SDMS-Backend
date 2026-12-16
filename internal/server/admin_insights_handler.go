@@ -44,7 +44,7 @@ func (h adminInsightsHandler) auditLogs(c fiber.Ctx) error {
 		name   string
 		target **uuid.UUID
 	}{
-		{"actor_uuid", &filter.ActorUUID}, {"target_uuid", &filter.TargetUUID}, {"before", &filter.Before},
+		{"actor_id", &filter.ActorID}, {"target_id", &filter.TargetID}, {"before", &filter.Before},
 	} {
 		if value := c.Query(field.name); value != "" {
 			parsed, err := uuid.Parse(value)

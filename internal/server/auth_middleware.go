@@ -31,12 +31,12 @@ func (h authHandler) authenticate(c fiber.Ctx) error {
 	}
 	// ปฏิเสธ profile ว่างแม้ service จะไม่คืน error เพื่อไม่ให้ข้อมูลผิดปกติ
 	// หลุดผ่านขอบเขต authentication ไปยัง handler ที่มีข้อมูลสำคัญ.
-	if profile.User.UUID == uuid.Nil {
+	if profile.User.ID == uuid.Nil {
 		return mapAuthError(auth.ErrUnauthenticated)
 	}
 
 	c.Locals(authenticatedProfileKey, profile)
-	c.SetContext(audit.WithActor(c.Context(), profile.User.UUID, profile.User.DisplayName()))
+	c.SetContext(audit.WithActor(c.Context(), profile.User.ID, profile.User.DisplayName()))
 	return c.Next()
 }
 

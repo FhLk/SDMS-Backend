@@ -41,16 +41,16 @@ type FieldInput struct {
 }
 
 type CreateInput struct {
-	DivisionUUID  uuid.UUID
-	CreatedByUUID uuid.UUID
-	Title         string
-	DueDate       string
-	IsSecret      bool
-	Fields        []FieldInput
+	DivisionID  uuid.UUID `gorm:"column:division_uuid"`
+	CreatedByID uuid.UUID `gorm:"column:created_by_uuid"`
+	Title       string
+	DueDate     string
+	IsSecret    bool
+	Fields      []FieldInput
 	// AssigneeUUIDs is optional for backward compatibility. A nil value assigns
 	// every active non-admin account, while a non-nil value is the exact list
 	// selected by the topic manager.
-	AssigneeUUIDs *[]uuid.UUID
+	AssigneeIDs *[]uuid.UUID `gorm:"column:assignee_uuids"`
 }
 
 type Service struct {
@@ -77,11 +77,11 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (model.Topic, e
 
 	var result model.Topic
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		division, err := findDivision(tx, input.DivisionUUID)
+		division, err := findDivision(tx, input.DivisionID)
 		if err != nil {
 			return err
 		}
-		if err := ensureCreatorExists(tx, input.CreatedByUUID); err != nil {
+		if err := ensureCreatorExists(tx, input.CreatedByID); err != nil {
 			return err
 		}
 
@@ -93,24 +93,24 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (model.Topic, e
 		}
 
 		topic := model.Topic{
-			DivisionUUID:     division.UUID,
-			AcademicYearUUID: academicYear.UUID,
-			Semester:         academicYear.CurrentSemester,
-			Title:            input.Title,
-			DueDate:          dueDate,
-			IsOpen:           true,
-			IsSecret:         input.IsSecret,
-			CreatedByUUID:    input.CreatedByUUID,
+			DivisionID:     division.ID,
+			AcademicYearID: academicYear.ID,
+			Semester:       academicYear.CurrentSemester,
+			Title:          input.Title,
+			DueDate:        dueDate,
+			IsOpen:         true,
+			IsSecret:       input.IsSecret,
+			CreatedByID:    input.CreatedByID,
 		}
 		if err := tx.Create(&topic).Error; err != nil {
 			return fmt.Errorf("create topic: %w", err)
 		}
 
-		fields, err := createTopicFields(tx, topic.UUID, input.Fields)
+		fields, err := createTopicFields(tx, topic.ID, input.Fields)
 		if err != nil {
 			return err
 		}
-		assignees, err := createTopicAssignees(tx, topic.UUID, input.AssigneeUUIDs)
+		assignees, err := createTopicAssignees(tx, topic.ID, input.AssigneeIDs)
 		if err != nil {
 			return err
 		}
@@ -122,7 +122,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (model.Topic, e
 		topic.Fields = fields
 		topic.Assignees = assignees
 		result = topic
-		return audit.Record(tx, "topic.created", "topic", topic.UUID, map[string]any{"division_uuid": topic.DivisionUUID})
+		return audit.Record(tx, "topic.created", "topic", topic.ID, map[string]any{"division_uuid": topic.DivisionID})
 	})
 	if err != nil {
 		return model.Topic{}, err
@@ -152,11 +152,11 @@ func normalizeCreateInput(input CreateInput) CreateInput {
 }
 
 func validateCreateInput(input CreateInput) (time.Time, error) {
-	if input.DivisionUUID == uuid.Nil {
-		return time.Time{}, validationError("division_uuid", "division UUID is required")
+	if input.DivisionID == uuid.Nil {
+		return time.Time{}, validationError("division_id", "division UUID is required")
 	}
-	if input.CreatedByUUID == uuid.Nil {
-		return time.Time{}, validationError("created_by_uuid", "creator UUID is required")
+	if input.CreatedByID == uuid.Nil {
+		return time.Time{}, validationError("created_by_id", "creator UUID is required")
 	}
 	if input.Title == "" {
 		return time.Time{}, validationError("title", "title is required")
@@ -172,29 +172,29 @@ func validateCreateInput(input CreateInput) (time.Time, error) {
 	if err := validateTopicFields(input.Fields); err != nil {
 		return time.Time{}, err
 	}
-	if err := validateAssigneeUUIDs(input.AssigneeUUIDs); err != nil {
+	if err := validateAssigneeIDs(input.AssigneeIDs); err != nil {
 		return time.Time{}, err
 	}
 	return dueDate, nil
 }
 
-func validateAssigneeUUIDs(values *[]uuid.UUID) error {
+func validateAssigneeIDs(values *[]uuid.UUID) error {
 	if values == nil {
 		return nil
 	}
 	if len(*values) == 0 {
-		return validationError("assignee_uuids", "at least one assignee is required")
+		return validationError("assignee_ids", "at least one assignee is required")
 	}
 	seen := make(map[uuid.UUID]struct{}, len(*values))
-	for index, userUUID := range *values {
-		path := fmt.Sprintf("assignee_uuids[%d]", index)
-		if userUUID == uuid.Nil {
+	for index, userID := range *values {
+		path := fmt.Sprintf("assignee_ids[%d]", index)
+		if userID == uuid.Nil {
 			return validationError(path, "assignee UUID is required")
 		}
-		if _, duplicate := seen[userUUID]; duplicate {
+		if _, duplicate := seen[userID]; duplicate {
 			return validationError(path, "assignee UUID must not be duplicated")
 		}
-		seen[userUUID] = struct{}{}
+		seen[userID] = struct{}{}
 	}
 	return nil
 }
@@ -279,9 +279,9 @@ func validationError(field, message string) error {
 	return &admin.ValidationError{Field: field, Message: message}
 }
 
-func findDivision(db *gorm.DB, divisionUUID uuid.UUID) (model.Division, error) {
+func findDivision(db *gorm.DB, divisionID uuid.UUID) (model.Division, error) {
 	var division model.Division
-	query := db.Where("uuid = ?", divisionUUID).Limit(1).Find(&division)
+	query := db.Where("uuid = ?", divisionID).Limit(1).Find(&division)
 	if query.Error != nil {
 		return model.Division{}, fmt.Errorf("find topic division: %w", query.Error)
 	}
@@ -291,9 +291,9 @@ func findDivision(db *gorm.DB, divisionUUID uuid.UUID) (model.Division, error) {
 	return division, nil
 }
 
-func ensureCreatorExists(db *gorm.DB, creatorUUID uuid.UUID) error {
+func ensureCreatorExists(db *gorm.DB, creatorID uuid.UUID) error {
 	var count int64
-	if err := db.Model(&model.User{}).Where("uuid = ?", creatorUUID).Count(&count).Error; err != nil {
+	if err := db.Model(&model.User{}).Where("uuid = ?", creatorID).Count(&count).Error; err != nil {
 		return fmt.Errorf("find topic creator: %w", err)
 	}
 	if count == 0 {
@@ -317,7 +317,7 @@ func findCurrentAcademicYear(db *gorm.DB) (model.AcademicYear, error) {
 	return academicYear, nil
 }
 
-func createTopicFields(db *gorm.DB, topicUUID uuid.UUID, inputs []FieldInput) ([]model.TopicField, error) {
+func createTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []FieldInput) ([]model.TopicField, error) {
 	fields := make([]model.TopicField, 0, len(inputs))
 	for _, input := range inputs {
 		options, err := json.Marshal(input.Options)
@@ -325,12 +325,12 @@ func createTopicFields(db *gorm.DB, topicUUID uuid.UUID, inputs []FieldInput) ([
 			return nil, fmt.Errorf("encode topic field options: %w", err)
 		}
 		fields = append(fields, model.TopicField{
-			TopicUUID: topicUUID,
-			Position:  input.Position,
-			Type:      input.Type,
-			Label:     input.Label,
-			Required:  input.Required,
-			Options:   datatypes.JSON(options),
+			TopicID:  topicID,
+			Position: input.Position,
+			Type:     input.Type,
+			Label:    input.Label,
+			Required: input.Required,
+			Options:  datatypes.JSON(options),
 		})
 	}
 	if err := db.Create(&fields).Error; err != nil {
@@ -340,17 +340,17 @@ func createTopicFields(db *gorm.DB, topicUUID uuid.UUID, inputs []FieldInput) ([
 	// TopicField กำหนด default ของ required เป็น true ไว้ที่ฐานข้อมูล จึงทำให้ GORM
 	// มองค่า false เป็น zero value และแทนด้วยค่า default ตอน Create เราจึงอัปเดต
 	// ฟิลด์ optional อย่างชัดเจนภายใน transaction เดิม เพื่อเก็บค่าที่ผู้ใช้ส่งมาให้ถูกต้อง.
-	optionalFieldUUIDs := make([]uuid.UUID, 0, len(fields))
+	optionalFieldIDs := make([]uuid.UUID, 0, len(fields))
 	for index := range fields {
 		if inputs[index].Required {
 			continue
 		}
-		optionalFieldUUIDs = append(optionalFieldUUIDs, fields[index].UUID)
+		optionalFieldIDs = append(optionalFieldIDs, fields[index].ID)
 		fields[index].Required = false
 	}
-	if len(optionalFieldUUIDs) > 0 {
+	if len(optionalFieldIDs) > 0 {
 		if err := db.Model(&model.TopicField{}).
-			Where("uuid IN ?", optionalFieldUUIDs).
+			Where("uuid IN ?", optionalFieldIDs).
 			Update("required", false).Error; err != nil {
 			return nil, fmt.Errorf("mark topic fields optional: %w", err)
 		}
@@ -358,29 +358,29 @@ func createTopicFields(db *gorm.DB, topicUUID uuid.UUID, inputs []FieldInput) ([
 	return fields, nil
 }
 
-func createTopicAssignees(db *gorm.DB, topicUUID uuid.UUID, requested *[]uuid.UUID) ([]model.TopicAssignee, error) {
-	userUUIDs, err := listEligibleTopicAssigneeUUIDs(db, requested)
+func createTopicAssignees(db *gorm.DB, topicID uuid.UUID, requested *[]uuid.UUID) ([]model.TopicAssignee, error) {
+	userIDs, err := listEligibleTopicAssigneeIDs(db, requested)
 	if err != nil {
 		return nil, err
 	}
 	if requested != nil {
-		eligible := make(map[uuid.UUID]struct{}, len(userUUIDs))
-		for _, userUUID := range userUUIDs {
-			eligible[userUUID] = struct{}{}
+		eligible := make(map[uuid.UUID]struct{}, len(userIDs))
+		for _, userID := range userIDs {
+			eligible[userID] = struct{}{}
 		}
-		for index, userUUID := range *requested {
-			if _, exists := eligible[userUUID]; !exists {
+		for index, userID := range *requested {
+			if _, exists := eligible[userID]; !exists {
 				return nil, validationError(
-					fmt.Sprintf("assignee_uuids[%d]", index),
+					fmt.Sprintf("assignee_ids[%d]", index),
 					"assignee must be an active non-admin account",
 				)
 			}
 		}
 	}
 
-	assignees := make([]model.TopicAssignee, 0, len(userUUIDs))
-	for _, userUUID := range userUUIDs {
-		assignees = append(assignees, model.TopicAssignee{TopicUUID: topicUUID, UserUUID: userUUID})
+	assignees := make([]model.TopicAssignee, 0, len(userIDs))
+	for _, userID := range userIDs {
+		assignees = append(assignees, model.TopicAssignee{TopicID: topicID, UserID: userID})
 	}
 	if len(assignees) == 0 {
 		return nil, ErrNoEligibleAssignees
@@ -391,8 +391,8 @@ func createTopicAssignees(db *gorm.DB, topicUUID uuid.UUID, requested *[]uuid.UU
 	return assignees, nil
 }
 
-func listEligibleTopicAssigneeUUIDs(db *gorm.DB, requested *[]uuid.UUID) ([]uuid.UUID, error) {
-	var userUUIDs []uuid.UUID
+func listEligibleTopicAssigneeIDs(db *gorm.DB, requested *[]uuid.UUID) ([]uuid.UUID, error) {
+	var userIDs []uuid.UUID
 	query := db.Table("accounts").
 		Select("accounts.uuid").
 		Where("accounts.deactivated_at IS NULL").
@@ -400,8 +400,8 @@ func listEligibleTopicAssigneeUUIDs(db *gorm.DB, requested *[]uuid.UUID) ([]uuid
 	if requested != nil {
 		query = query.Where("accounts.uuid IN ?", *requested)
 	}
-	if err := query.Order("accounts.uuid").Scan(&userUUIDs).Error; err != nil {
+	if err := query.Order("accounts.uuid").Scan(&userIDs).Error; err != nil {
 		return nil, fmt.Errorf("list topic assignees: %w", err)
 	}
-	return userUUIDs, nil
+	return userIDs, nil
 }

@@ -25,12 +25,12 @@ func (f fakeAdminOrganizationService) ListDivisions(ctx context.Context) ([]mode
 	return f.listDivisions(ctx)
 }
 
-func (f fakeAdminOrganizationService) SetDivisionHead(ctx context.Context, code string, userUUID uuid.UUID) (model.Division, error) {
-	return f.setDivisionHead(ctx, code, userUUID)
+func (f fakeAdminOrganizationService) SetDivisionHead(ctx context.Context, code string, userID uuid.UUID) (model.Division, error) {
+	return f.setDivisionHead(ctx, code, userID)
 }
 
 func TestAdminListsDivisionsWithHeads(t *testing.T) {
-	headUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa00001")
+	headID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa00001")
 	service := fakeAdminOrganizationService{
 		listDivisions: func(context.Context) ([]model.Division, error) {
 			return []model.Division{
@@ -40,7 +40,7 @@ func TestAdminListsDivisionsWithHeads(t *testing.T) {
 					ShortName: "วิชาการ",
 					SortOrder: 1,
 					HeadUser: &model.User{
-						UUIDModel: model.UUIDModel{UUID: headUUID},
+						IDModel:   model.IDModel{ID: headID},
 						Username:  "head.aca",
 						Prefix:    "นางสาว",
 						FirstName: "อรทัย",
@@ -67,7 +67,7 @@ func TestAdminListsDivisionsWithHeads(t *testing.T) {
 	if len(body) != 2 {
 		t.Fatalf("body length = %d, want 2", len(body))
 	}
-	if body[0].Code != "aca" || body[0].HeadUser == nil || body[0].HeadUser.UUID != headUUID {
+	if body[0].Code != "aca" || body[0].HeadUser == nil || body[0].HeadUser.ID != headID {
 		t.Fatalf("first division = %+v, want academic division with its head", body[0])
 	}
 	if body[0].HeadUser.FullName != "นางสาวอรทัย แสงวิชา" {
@@ -117,29 +117,29 @@ func TestAdminOrganizationRequiresAdminRole(t *testing.T) {
 }
 
 func TestAdminSetsDivisionHead(t *testing.T) {
-	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa10001")
-	divisionUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa10002")
+	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa10001")
+	divisionID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa10002")
 	service := fakeAdminOrganizationService{
-		setDivisionHead: func(_ context.Context, code string, gotUserUUID uuid.UUID) (model.Division, error) {
-			if code != "aca" || gotUserUUID != userUUID {
-				t.Fatalf("SetDivisionHead(%q, %s), want aca and %s", code, gotUserUUID, userUUID)
+		setDivisionHead: func(_ context.Context, code string, gotUserID uuid.UUID) (model.Division, error) {
+			if code != "aca" || gotUserID != userID {
+				t.Fatalf("SetDivisionHead(%q, %s), want aca and %s", code, gotUserID, userID)
 			}
 			return model.Division{
-				UUIDModel: model.UUIDModel{UUID: divisionUUID},
+				IDModel:   model.IDModel{ID: divisionID},
 				Code:      "aca",
 				Name:      "ฝ่ายวิชาการ",
 				ShortName: "วิชาการ",
 				SortOrder: 1,
 				HeadUser: &model.User{
-					UUIDModel: model.UUIDModel{UUID: userUUID},
-					Username:  "teacher.one",
-					FullName:  "ครู หนึ่ง",
+					IDModel:  model.IDModel{ID: userID},
+					Username: "teacher.one",
+					FullName: "ครู หนึ่ง",
 				},
 			}, nil
 		},
 	}
 	app := adminOrganizationTestApp(service)
-	req := adminRequest(http.MethodPut, "/api/admin/divisions/aca/head", `{"user_uuid":"`+userUUID.String()+`"}`)
+	req := adminRequest(http.MethodPut, "/api/admin/divisions/aca/head", `{"user_id":"`+userID.String()+`"}`)
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -151,7 +151,7 @@ func TestAdminSetsDivisionHead(t *testing.T) {
 	}
 	var body adminDivisionResponse
 	decodeSuccessData(t, res, &body)
-	if body.Code != "aca" || body.HeadUser == nil || body.HeadUser.UUID != userUUID {
+	if body.Code != "aca" || body.HeadUser == nil || body.HeadUser.ID != userID {
 		t.Fatalf("body = %+v, want academic division with selected head", body)
 	}
 }
@@ -163,8 +163,8 @@ func TestAdminRejectsExecutiveAsDivisionHead(t *testing.T) {
 		},
 	}
 	app := adminOrganizationTestApp(service)
-	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa20001")
-	req := adminRequest(http.MethodPut, "/api/admin/divisions/aca/head", `{"user_uuid":"`+userUUID.String()+`"}`)
+	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa20001")
+	req := adminRequest(http.MethodPut, "/api/admin/divisions/aca/head", `{"user_id":"`+userID.String()+`"}`)
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -202,11 +202,11 @@ func TestAdminListsAcademicYearsWithTopicCounts(t *testing.T) {
 }
 
 func TestAuthenticatedUserListsAcademicYearsWithoutAdminMetadata(t *testing.T) {
-	yearUUID := uuid.New()
+	yearID := uuid.New()
 	service := fakeAdminOrganizationService{
 		listAcademicYears: func(context.Context) ([]admin.AcademicYearSummary, error) {
 			return []admin.AcademicYearSummary{{
-				UUID: yearUUID, Year: 2569, IsCurrent: true, CurrentSemester: 2,
+				ID: yearID, Year: 2569, IsCurrent: true, CurrentSemester: 2,
 				TopicCount: 4,
 			}}, nil
 		},
@@ -225,7 +225,7 @@ func TestAuthenticatedUserListsAcademicYearsWithoutAdminMetadata(t *testing.T) {
 	}
 	var body []map[string]any
 	decodeSuccessData(t, res, &body)
-	if len(body) != 1 || body[0]["uuid"] != yearUUID.String() || body[0]["year"] != float64(2569) || body[0]["current_semester"] != float64(2) {
+	if len(body) != 1 || body[0]["academic_year_id"] != yearID.String() || body[0]["year"] != float64(2569) || body[0]["current_semester"] != float64(2) {
 		t.Fatalf("body = %+v", body)
 	}
 	if _, exists := body[0]["topic_count"]; exists {
@@ -310,15 +310,15 @@ func TestAdminCreatesAndSetsCurrentAcademicYear(t *testing.T) {
 }
 
 func adminOrganizationTestApp(service adminOrganizationService) *fiber.App {
-	adminUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa30001")
-	teacherUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa30002")
+	adminID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa30001")
+	teacherID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fa30002")
 	authService := fakeAuthService{
 		currentUser: func(_ context.Context, token string) (auth.Profile, error) {
 			switch token {
 			case "admin-session":
-				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: adminUUID}, IsAdmin: true}}, nil
+				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: adminID}, IsAdmin: true}}, nil
 			case "teacher-session":
-				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: teacherUUID}}}, nil
+				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: teacherID}}}, nil
 			default:
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}

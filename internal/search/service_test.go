@@ -12,7 +12,7 @@ import (
 
 func TestNormalizeInputAppliesDefaultsAndNormalizesDivision(t *testing.T) {
 	input := Input{
-		Profile:  auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}}},
+		Profile:  auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}}},
 		Query:    "  ภาษาไทย  ",
 		Division: " ACA ",
 	}
@@ -26,10 +26,10 @@ func TestNormalizeInputAppliesDefaultsAndNormalizesDivision(t *testing.T) {
 }
 
 func TestNormalizeInputRejectsInvalidFilters(t *testing.T) {
-	profile := auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}}}
+	profile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}}}
 	invalidYear := int16(2399)
 	invalidSemester := int16(3)
-	nilUUID := uuid.Nil
+	nilID := uuid.Nil
 	tests := []struct {
 		name      string
 		input     Input
@@ -40,7 +40,7 @@ func TestNormalizeInputRejectsInvalidFilters(t *testing.T) {
 		{name: "invalid division", input: Input{Profile: profile, Division: "aca/th"}, wantField: "division"},
 		{name: "invalid year", input: Input{Profile: profile, Year: &invalidYear}, wantField: "year"},
 		{name: "invalid semester", input: Input{Profile: profile, Semester: &invalidSemester}, wantField: "semester"},
-		{name: "nil submitter", input: Input{Profile: profile, By: &nilUUID}, wantField: "by"},
+		{name: "nil submitter", input: Input{Profile: profile, By: &nilID}, wantField: "by"},
 		{name: "negative page", input: Input{Profile: profile, Page: -1}, wantField: "page"},
 		{name: "large page size", input: Input{Profile: profile, PageSize: MaxPageSize + 1}, wantField: "page_size"},
 	}

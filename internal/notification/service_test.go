@@ -31,11 +31,11 @@ func TestNotificationPrivacyDedupAndDateBoundariesWithPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		work := model.Topic{DivisionUUID: division.UUID, AcademicYearUUID: year.UUID, Semester: 1, CreatedByUUID: users[0].UUID, Title: title, DueDate: due, IsSecret: true}
+		work := model.Topic{DivisionID: division.ID, AcademicYearID: year.ID, Semester: 1, CreatedByID: users[0].ID, Title: title, DueDate: due, IsSecret: true}
 		if err := db.Create(&work).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Create(&model.TopicAssignee{TopicUUID: work.UUID, UserUUID: users[0].UUID}).Error; err != nil {
+		if err := db.Create(&model.TopicAssignee{TopicID: work.ID, UserID: users[0].ID}).Error; err != nil {
 			t.Fatal(err)
 		}
 		return work
@@ -50,7 +50,7 @@ func TestNotificationPrivacyDedupAndDateBoundariesWithPostgreSQL(t *testing.T) {
 	results := make(chan error, 3)
 	for range 3 {
 		wg.Add(1)
-		go func() { defer wg.Done(); _, err := s.List(ctx, users[0].UUID, Filter{}); results <- err }()
+		go func() { defer wg.Done(); _, err := s.List(ctx, users[0].ID, Filter{}); results <- err }()
 	}
 	wg.Wait()
 	close(results)
@@ -59,7 +59,7 @@ func TestNotificationPrivacyDedupAndDateBoundariesWithPostgreSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := s.List(ctx, users[0].UUID, Filter{Limit: 2})
+	page, err := s.List(ctx, users[0].ID, Filter{Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,16 +70,16 @@ func TestNotificationPrivacyDedupAndDateBoundariesWithPostgreSQL(t *testing.T) {
 	kinds := map[string]int{}
 	for {
 		for _, item := range page.Items {
-			if seen[item.UUID] {
+			if seen[item.ID] {
 				t.Fatal("duplicate page entry")
 			}
-			seen[item.UUID] = true
+			seen[item.ID] = true
 			kinds[item.Kind]++
 		}
 		if page.NextCursor == nil {
 			break
 		}
-		page, err = s.List(ctx, users[0].UUID, Filter{Limit: 2, Before: page.NextCursor})
+		page, err = s.List(ctx, users[0].ID, Filter{Limit: 2, Before: page.NextCursor})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,15 +87,15 @@ func TestNotificationPrivacyDedupAndDateBoundariesWithPostgreSQL(t *testing.T) {
 	if len(seen) != 7 || kinds["assigned"] != 4 || kinds["due_soon"] != 2 || kinds["overdue"] != 1 {
 		t.Fatalf("notifications: %v", kinds)
 	}
-	other, err := s.List(ctx, users[1].UUID, Filter{})
+	other, err := s.List(ctx, users[1].ID, Filter{})
 	if err != nil || len(other.Items) != 0 || other.UnreadCount != 0 {
 		t.Fatal("secret assignment leaked")
 	}
 	// Removing assignment hides history and prevents future reminders.
-	if err := db.Where("topic_uuid=?", past.UUID).Delete(&model.TopicAssignee{}).Error; err != nil {
+	if err := db.Where("topic_uuid=?", past.ID).Delete(&model.TopicAssignee{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	page, err = s.List(ctx, users[0].UUID, Filter{})
+	page, err = s.List(ctx, users[0].ID, Filter{})
 	if err != nil || page.UnreadCount != 5 {
 		t.Fatalf("revoked notifications remain: %+v %v", page, err)
 	}

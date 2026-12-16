@@ -103,7 +103,7 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 			return &ImportValidationError{Rows: conflicts}
 		}
 
-		importedUUIDs := make([]uuid.UUID, 0, len(validatedRows))
+		importedIDs := make([]uuid.UUID, 0, len(validatedRows))
 		for _, row := range validatedRows {
 			user := model.User{
 				Username:     row.Input.Username,
@@ -120,9 +120,9 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 				}
 				return fmt.Errorf("create imported user at row %d: %w", row.Number, err)
 			}
-			importedUUIDs = append(importedUUIDs, user.UUID)
+			importedIDs = append(importedIDs, user.ID)
 		}
-		return audit.Record(tx, "users.imported", "user", uuid.Nil, map[string]any{"imported": len(validatedRows), "user_uuids": importedUUIDs})
+		return audit.Record(tx, "users.imported", "user", uuid.Nil, map[string]any{"imported": len(validatedRows), "user_uuids": importedIDs})
 	})
 	if err != nil {
 		return ImportResult{}, err
@@ -142,7 +142,7 @@ func BuildUserImportTemplate(format string) ([]byte, string, string, error) {
 	case "csv":
 		var buffer bytes.Buffer
 		// BOM ช่วยให้ Excel บน Windows เปิดข้อความภาษาไทยเป็น UTF-8 ได้ถูกต้อง.
-		buffer.WriteString("\uFEFF")
+		buffer.WriteString("\ufeff")
 		writer := csv.NewWriter(&buffer)
 		writer.WriteAll(rows)
 		if err := writer.Error(); err != nil {
@@ -301,7 +301,7 @@ func mapImportColumns(rows []rawImportRow) ([]rawImportRow, error) {
 }
 
 func canonicalImportHeader(value string) string {
-	normalized := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(value, "\uFEFF")))
+	normalized := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(value, "\ufeff")))
 	switch normalized {
 	case "คำนำหน้า", "prefix":
 		return "prefix"

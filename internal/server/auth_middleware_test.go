@@ -59,12 +59,12 @@ func TestAuthenticationMiddlewareRejectsEmptyProfile(t *testing.T) {
 }
 
 func TestAuthorizationMiddlewareRejectsInsufficientPermission(t *testing.T) {
-	divisionUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f820001")
+	divisionID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f820001")
 	service := authenticatedFakeService(model.User{
-		UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f820002")},
+		IDModel: model.IDModel{ID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f820002")},
 	})
 	app := protectedTestApp(service, func(profile auth.Profile) bool {
-		return authorization.CanManageTopic(profile, divisionUUID)
+		return authorization.CanManageTopic(profile, divisionID)
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
@@ -82,13 +82,13 @@ func TestAuthorizationMiddlewareRejectsInsufficientPermission(t *testing.T) {
 }
 
 func TestAuthorizationMiddlewareAllowsSufficientPermission(t *testing.T) {
-	divisionUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f830001")
+	divisionID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f830001")
 	service := authenticatedFakeService(model.User{
-		UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f830002")},
-		IsAdmin:   true,
+		IDModel: model.IDModel{ID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f830002")},
+		IsAdmin: true,
 	})
 	app := protectedTestApp(service, func(profile auth.Profile) bool {
-		return authorization.CanManageTopic(profile, divisionUUID)
+		return authorization.CanManageTopic(profile, divisionID)
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
