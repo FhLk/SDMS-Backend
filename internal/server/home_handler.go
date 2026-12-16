@@ -31,7 +31,7 @@ type homeCountsResponse struct {
 }
 
 type homeDivisionResponse struct {
-	ID        uuid.UUID `json:"division_id"`
+	UUID      uuid.UUID `json:"uuid"`
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	ShortName string    `json:"short_name"`
@@ -39,7 +39,7 @@ type homeDivisionResponse struct {
 }
 
 type homePendingTopicResponse struct {
-	ID           uuid.UUID            `json:"topic_id"`
+	UUID         uuid.UUID            `json:"uuid"`
 	Title        string               `json:"title"`
 	Division     homeDivisionResponse `json:"division"`
 	AcademicYear int16                `json:"academic_year"`
@@ -50,8 +50,8 @@ type homePendingTopicResponse struct {
 }
 
 type homeRecentSubmissionResponse struct {
-	ID           uuid.UUID            `json:"submission_id"`
-	TopicID      uuid.UUID            `json:"topic_id"`
+	UUID         uuid.UUID            `json:"uuid"`
+	TopicUUID    uuid.UUID            `json:"topic_uuid"`
 	Title        string               `json:"title"`
 	Division     homeDivisionResponse `json:"division"`
 	AcademicYear int16                `json:"academic_year"`
@@ -161,7 +161,7 @@ func newHomePersonalResponse(personal home.Personal) homePersonalResponse {
 	pending := make([]homePendingTopicResponse, 0, len(personal.PendingTopics))
 	for _, topic := range personal.PendingTopics {
 		pending = append(pending, homePendingTopicResponse{
-			ID:           topic.ID,
+			UUID:         topic.UUID,
 			Title:        topic.Title,
 			Division:     newHomeDivisionResponse(topic.Division),
 			AcademicYear: topic.AcademicYear,
@@ -174,8 +174,8 @@ func newHomePersonalResponse(personal home.Personal) homePersonalResponse {
 	recent := make([]homeRecentSubmissionResponse, 0, len(personal.RecentSubmissions))
 	for _, submission := range personal.RecentSubmissions {
 		recent = append(recent, homeRecentSubmissionResponse{
-			ID:           submission.ID,
-			TopicID:      submission.TopicID,
+			UUID:         submission.UUID,
+			TopicUUID:    submission.TopicUUID,
 			Title:        submission.Title,
 			Division:     newHomeDivisionResponse(submission.Division),
 			AcademicYear: submission.AcademicYear,
@@ -218,7 +218,7 @@ func newHomeCountsResponse(counts home.Counts) homeCountsResponse {
 
 func newHomeDivisionResponse(division model.Division) homeDivisionResponse {
 	return homeDivisionResponse{
-		ID:        division.ID,
+		UUID:      division.UUID,
 		Code:      division.Code,
 		Name:      division.Name,
 		ShortName: division.ShortName,

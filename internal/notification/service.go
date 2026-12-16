@@ -26,12 +26,12 @@ func NewService(db *gorm.DB) *Service { return &Service{db: db, now: time.Now} }
 
 // Deadline events share the topic transaction and contain no answer data.
 func RecordDeadlineChange(tx *gorm.DB, topic model.Topic) error {
-	return insertEvents(tx, topic.ID, "deadline_changed", "deadline:"+uuid.NewString(), topic.DueDate)
+	return insertEvents(tx, topic.UUID, "deadline_changed", "deadline:"+uuid.NewString(), topic.DueDate)
 }
 
-func insertEvents(tx *gorm.DB, topicID uuid.UUID, kind, key string, due time.Time) error {
+func insertEvents(tx *gorm.DB, topicUUID uuid.UUID, kind, key string, due time.Time) error {
 	var users []uuid.UUID
-	if err := tx.Table("topic_assignees AS a").Select("a.user_uuid").Joins("JOIN accounts u ON u.uuid = a.user_uuid AND u.deactivated_at IS NULL AND NOT u.is_admin").Where("a.topic_uuid = ?", topicID).Scan(&users).Error; err != nil {
+	if err := tx.Table("topic_assignees AS a").Select("a.user_uuid").Joins("JOIN accounts u ON u.uuid = a.user_uuid AND u.deactivated_at IS NULL AND NOT u.is_admin").Where("a.topic_uuid = ?", topicUUID).Scan(&users).Error; err != nil {
 		return err
 	}
 	items := make([]model.Notification, 0, len(users))
@@ -40,7 +40,7 @@ func insertEvents(tx *gorm.DB, topicID uuid.UUID, kind, key string, due time.Tim
 		if err != nil {
 			return err
 		}
-		items = append(items, model.Notification{ID: id, UserID: user, TopicID: topicID, EventKey: key, Kind: kind, DueDate: due, CreatedAt: time.Now().UTC()})
+		items = append(items, model.Notification{UUID: id, UserUUID: user, TopicUUID: topicUUID, EventKey: key, Kind: kind, DueDate: due, CreatedAt: time.Now().UTC()})
 	}
 	return saveEvents(tx, items)
 }
@@ -58,8 +58,8 @@ type Filter struct {
 	UnreadOnly bool
 }
 type Item struct {
-	ID        uuid.UUID  `json:"notification_id" gorm:"column:uuid"`
-	TopicID   uuid.UUID  `json:"topic_id" gorm:"column:topic_uuid"`
+	UUID      uuid.UUID  `json:"uuid"`
+	TopicUUID uuid.UUID  `json:"topic_uuid"`
 	Title     string     `json:"title"`
 	Kind      string     `json:"kind"`
 	DueDate   string     `json:"due_date"`
@@ -76,10 +76,10 @@ type Page struct {
 // Assignment UUIDs and deadline dates make repeated/concurrent reads idempotent.
 func (s *Service) refresh(tx *gorm.DB, user uuid.UUID) error {
 	var rows []struct {
-		TopicID      uuid.UUID `gorm:"column:topic_uuid"`
-		AssignmentID uuid.UUID `gorm:"column:assignment_uuid"`
-		DueDate      time.Time
-		Submitted    bool
+		TopicUUID      uuid.UUID
+		AssignmentUUID uuid.UUID
+		DueDate        time.Time
+		Submitted      bool
 	}
 	if err := tx.Table("topic_assignees a").Select("a.topic_uuid,a.uuid AS assignment_uuid,t.due_date,s.uuid IS NOT NULL AS submitted").
 		Joins("JOIN topics t ON t.uuid=a.topic_uuid AND t.is_open").Joins("JOIN accounts u ON u.uuid=a.user_uuid AND u.deactivated_at IS NULL AND NOT u.is_admin").
@@ -91,13 +91,13 @@ func (s *Service) refresh(tx *gorm.DB, user uuid.UUID) error {
 	through := now.In(bangkok).AddDate(0, 0, 7).Format("2006-01-02")
 	items := make([]model.Notification, 0, len(rows)*2)
 	for _, row := range rows {
-		events := map[string]string{"assigned": "assigned:" + row.AssignmentID.String()}
+		events := map[string]string{"assigned": "assigned:" + row.AssignmentUUID.String()}
 		date := row.DueDate.Format("2006-01-02")
 		if !row.Submitted {
 			if date < today {
-				events["overdue"] = "overdue:" + row.AssignmentID.String() + ":" + date
+				events["overdue"] = "overdue:" + row.AssignmentUUID.String() + ":" + date
 			} else if date <= through {
-				events["due_soon"] = "due_soon:" + row.AssignmentID.String() + ":" + date
+				events["due_soon"] = "due_soon:" + row.AssignmentUUID.String() + ":" + date
 			}
 		}
 		for _, kind := range []string{"assigned", "due_soon", "overdue"} {
@@ -109,7 +109,7 @@ func (s *Service) refresh(tx *gorm.DB, user uuid.UUID) error {
 			if err != nil {
 				return err
 			}
-			items = append(items, model.Notification{ID: id, UserID: user, TopicID: row.TopicID, EventKey: key, Kind: kind, DueDate: row.DueDate, CreatedAt: now})
+			items = append(items, model.Notification{UUID: id, UserUUID: user, TopicUUID: row.TopicUUID, EventKey: key, Kind: kind, DueDate: row.DueDate, CreatedAt: now})
 		}
 	}
 	return saveEvents(tx, items)
@@ -149,7 +149,7 @@ func (s *Service) List(ctx context.Context, user uuid.UUID, filter Filter) (Page
 		}
 		if len(result.Items) > filter.Limit {
 			result.Items = result.Items[:filter.Limit]
-			cursor := result.Items[filter.Limit-1].ID
+			cursor := result.Items[filter.Limit-1].UUID
 			result.NextCursor = &cursor
 		}
 		return nil

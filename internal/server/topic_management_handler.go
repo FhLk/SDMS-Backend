@@ -11,15 +11,15 @@ import (
 )
 
 type updateTopicRequest struct {
-	Title       *string                    `json:"title"`
-	DueDate     *string                    `json:"due_date"`
-	IsSecret    *bool                      `json:"is_secret"`
-	Fields      *[]updateTopicFieldRequest `json:"fields"`
-	AssigneeIDs *[]uuid.UUID               `json:"assignee_ids"`
+	Title         *string                    `json:"title"`
+	DueDate       *string                    `json:"due_date"`
+	IsSecret      *bool                      `json:"is_secret"`
+	Fields        *[]updateTopicFieldRequest `json:"fields"`
+	AssigneeUUIDs *[]uuid.UUID               `json:"assignee_uuids"`
 }
 
 type updateTopicFieldRequest struct {
-	ID       uuid.UUID `json:"field_id"`
+	UUID     uuid.UUID `json:"uuid"`
 	Position int16     `json:"position"`
 	Type     string    `json:"type"`
 	Label    string    `json:"label"`
@@ -30,11 +30,11 @@ type updateTopicFieldRequest struct {
 // update รับเฉพาะค่าที่ต้องแก้ในระดับหัวข้อ แต่ถ้าส่ง fields มา ต้องส่ง
 // แบบฟอร์มฉบับเต็ม เพื่อให้ service รู้ว่าช่องใดถูกเพิ่ม แก้ หรือลบ.
 func (h topicHandler) update(c fiber.Ctx) error {
-	topicID, err := parseTopicID(c)
+	topicUUID, err := parseTopicUUID(c)
 	if err != nil {
 		return err
 	}
-	if _, err := h.authorizedTopic(c, topicID); err != nil {
+	if _, err := h.authorizedTopic(c, topicUUID); err != nil {
 		return err
 	}
 
@@ -48,7 +48,7 @@ func (h topicHandler) update(c fiber.Ctx) error {
 		converted := make([]topic.UpdateFieldInput, 0, len(*request.Fields))
 		for _, field := range *request.Fields {
 			converted = append(converted, topic.UpdateFieldInput{
-				ID:       field.ID,
+				UUID:     field.UUID,
 				Position: field.Position,
 				Type:     field.Type,
 				Label:    field.Label,
@@ -59,12 +59,12 @@ func (h topicHandler) update(c fiber.Ctx) error {
 		fields = &converted
 	}
 
-	updated, err := h.service.Update(c.Context(), topicID, topic.UpdateInput{
-		Title:       request.Title,
-		DueDate:     request.DueDate,
-		IsSecret:    request.IsSecret,
-		Fields:      fields,
-		AssigneeIDs: request.AssigneeIDs,
+	updated, err := h.service.Update(c.Context(), topicUUID, topic.UpdateInput{
+		Title:         request.Title,
+		DueDate:       request.DueDate,
+		IsSecret:      request.IsSecret,
+		Fields:        fields,
+		AssigneeUUIDs: request.AssigneeUUIDs,
 	})
 	if err != nil {
 		return mapTopicError(err)
@@ -85,14 +85,14 @@ func (h topicHandler) reopen(c fiber.Ctx) error {
 }
 
 func (h topicHandler) changeOpenState(c fiber.Ctx, open bool) error {
-	topicID, err := parseTopicID(c)
+	topicUUID, err := parseTopicUUID(c)
 	if err != nil {
 		return err
 	}
-	if _, err := h.authorizedTopic(c, topicID); err != nil {
+	if _, err := h.authorizedTopic(c, topicUUID); err != nil {
 		return err
 	}
-	updated, err := h.service.SetOpen(c.Context(), topicID, open)
+	updated, err := h.service.SetOpen(c.Context(), topicUUID, open)
 	if err != nil {
 		return mapTopicError(err)
 	}
@@ -104,14 +104,14 @@ func (h topicHandler) changeOpenState(c fiber.Ctx, open bool) error {
 }
 
 func (h topicHandler) delete(c fiber.Ctx) error {
-	topicID, err := parseTopicID(c)
+	topicUUID, err := parseTopicUUID(c)
 	if err != nil {
 		return err
 	}
-	if _, err := h.authorizedTopic(c, topicID); err != nil {
+	if _, err := h.authorizedTopic(c, topicUUID); err != nil {
 		return err
 	}
-	if err := h.service.Delete(c.Context(), topicID); err != nil {
+	if err := h.service.Delete(c.Context(), topicUUID); err != nil {
 		return mapTopicError(err)
 	}
 	return ResponseSuccess(c, nil)
@@ -119,7 +119,7 @@ func (h topicHandler) delete(c fiber.Ctx) error {
 
 // authorizedTopic โหลดข้อมูลเจ้าของหัวข้อก่อนใช้ policy กลาง เพื่อรองรับสิทธิ์
 // ของแอดมิน หัวหน้าฝ่าย และคนสร้างหัวข้อด้วยกฎชุดเดียวกันทุก endpoint.
-func (h topicHandler) authorizedTopic(c fiber.Ctx, topicID uuid.UUID) (model.Topic, error) {
+func (h topicHandler) authorizedTopic(c fiber.Ctx, topicUUID uuid.UUID) (model.Topic, error) {
 	if h.service == nil {
 		return model.Topic{}, apperror.New(fiber.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Topic service unavailable")
 	}
@@ -127,7 +127,7 @@ func (h topicHandler) authorizedTopic(c fiber.Ctx, topicID uuid.UUID) (model.Top
 	if !ok {
 		return model.Topic{}, apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	current, err := h.service.Get(c.Context(), topicID)
+	current, err := h.service.Get(c.Context(), topicUUID)
 	if err != nil {
 		return model.Topic{}, mapTopicError(err)
 	}
@@ -137,10 +137,10 @@ func (h topicHandler) authorizedTopic(c fiber.Ctx, topicID uuid.UUID) (model.Top
 	return current, nil
 }
 
-func parseTopicID(c fiber.Ctx) (uuid.UUID, error) {
-	topicID, err := uuid.Parse(c.Params("topic_id"))
+func parseTopicUUID(c fiber.Ctx) (uuid.UUID, error) {
+	topicUUID, err := uuid.Parse(c.Params("uuid"))
 	if err != nil {
-		return uuid.Nil, mapTopicError(&admin.ValidationError{Field: "topic_id", Message: "topic UUID is invalid"})
+		return uuid.Nil, mapTopicError(&admin.ValidationError{Field: "topic_uuid", Message: "topic UUID is invalid"})
 	}
-	return topicID, nil
+	return topicUUID, nil
 }

@@ -56,7 +56,7 @@ type resetPasswordRequest struct {
 }
 
 type adminUserResponse struct {
-	ID            uuid.UUID          `json:"user_id"`
+	UUID          uuid.UUID          `json:"uuid"`
 	Username      string             `json:"username"`
 	Prefix        string             `json:"prefix"`
 	FirstName     string             `json:"first_name"`
@@ -74,7 +74,7 @@ type adminUserResponse struct {
 // directoryUserResponse contains only the identity fields needed for personnel
 // selectors and intentionally omits login and administration-only data.
 type directoryUserResponse struct {
-	ID                      uuid.UUID          `json:"user_id"`
+	UUID                    uuid.UUID          `json:"uuid"`
 	Prefix                  string             `json:"prefix"`
 	FirstName               string             `json:"first_name"`
 	LastName                string             `json:"last_name"`
@@ -117,7 +117,7 @@ func (h adminUserHandler) listDirectory(c fiber.Ctx) error {
 			continue
 		}
 		responses = append(responses, directoryUserResponse{
-			ID:                      user.ID,
+			UUID:                    user.UUID,
 			Prefix:                  user.Prefix,
 			FirstName:               user.FirstName,
 			LastName:                user.LastName,
@@ -161,7 +161,7 @@ func (h adminUserHandler) update(c fiber.Ctx) error {
 		return apperror.New(fiber.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "User administration service unavailable")
 	}
 
-	userID, err := parseUserID(c)
+	userUUID, err := parseUserUUID(c)
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func (h adminUserHandler) update(c fiber.Ctx) error {
 	if err := c.Bind().Body(&request); err != nil {
 		return apperror.Wrap(fiber.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", err)
 	}
-	user, err := h.service.UpdateUser(c.Context(), userID, admin.UpdateUserInput{
+	user, err := h.service.UpdateUser(c.Context(), userUUID, admin.UpdateUserInput{
 		Username:  request.Username,
 		Prefix:    request.Prefix,
 		FirstName: request.FirstName,
@@ -192,7 +192,7 @@ func (h adminUserHandler) resetPassword(c fiber.Ctx) error {
 		return apperror.New(fiber.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "User administration service unavailable")
 	}
 
-	userID, err := parseUserID(c)
+	userUUID, err := parseUserUUID(c)
 	if err != nil {
 		return err
 	}
@@ -200,7 +200,7 @@ func (h adminUserHandler) resetPassword(c fiber.Ctx) error {
 	if err := c.Bind().Body(&request); err != nil {
 		return apperror.Wrap(fiber.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", err)
 	}
-	if err := h.service.ResetPassword(c.Context(), userID, request.Password); err != nil {
+	if err := h.service.ResetPassword(c.Context(), userUUID, request.Password); err != nil {
 		return mapAdminUserError(err)
 	}
 	return ResponseSuccess(c, nil)
@@ -263,8 +263,8 @@ func (h adminUserHandler) downloadXLSXImportTemplate(c fiber.Ctx) error {
 	return h.downloadImportTemplate(c, "xlsx")
 }
 
-func parseUserID(c fiber.Ctx) (uuid.UUID, error) {
-	parsed, err := uuid.Parse(c.Params("user_id"))
+func parseUserUUID(c fiber.Ctx) (uuid.UUID, error) {
+	parsed, err := uuid.Parse(c.Params("uuid"))
 	if err != nil || parsed == uuid.Nil {
 		return uuid.Nil, apperror.New(fiber.StatusBadRequest, "INVALID_UUID", "Invalid user UUID")
 	}
@@ -302,7 +302,7 @@ func mapAdminUserError(err error) error {
 
 func newAdminUserResponse(user model.User) adminUserResponse {
 	return adminUserResponse{
-		ID:            user.ID,
+		UUID:          user.UUID,
 		Username:      user.Username,
 		Prefix:        user.Prefix,
 		FirstName:     user.FirstName,

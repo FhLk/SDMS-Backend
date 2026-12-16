@@ -51,7 +51,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
-	if created.ID == uuid.Nil || len(created.Divisions) < len(divisions) {
+	if created.UUID == uuid.Nil || len(created.Divisions) < len(divisions) {
 		t.Fatalf("created user = %+v, want UUID and all universal divisions", created)
 	}
 	if bcrypt.CompareHashAndPassword([]byte(created.PasswordHash), []byte("old-password")) != nil {
@@ -74,24 +74,24 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("find current academic year: %v", err)
 	}
 	topic := model.Topic{
-		DivisionID:     divisions[0].ID,
-		AcademicYearID: academicYear.ID,
-		Semester:       academicYear.CurrentSemester,
-		Title:          "หัวข้อทดสอบ BE-05",
-		DueDate:        time.Now().AddDate(0, 0, 1),
-		IsOpen:         true,
-		CreatedByID:    created.ID,
+		DivisionUUID:     divisions[0].UUID,
+		AcademicYearUUID: academicYear.UUID,
+		Semester:         academicYear.CurrentSemester,
+		Title:            "หัวข้อทดสอบ BE-05",
+		DueDate:          time.Now().AddDate(0, 0, 1),
+		IsOpen:           true,
+		CreatedByUUID:    created.UUID,
 	}
 	if err := tx.Create(&topic).Error; err != nil {
 		t.Fatalf("create topic: %v", err)
 	}
-	assignment := model.TopicAssignee{TopicID: topic.ID, UserID: created.ID}
+	assignment := model.TopicAssignee{TopicUUID: topic.UUID, UserUUID: created.UUID}
 	if err := tx.Create(&assignment).Error; err != nil {
 		t.Fatalf("create topic assignment: %v", err)
 	}
 	submission := model.Submission{
-		TopicID:     topic.ID,
-		UserID:      created.ID,
+		TopicUUID:   topic.UUID,
+		UserUUID:    created.UUID,
 		Values:      datatypes.JSON([]byte(`{}`)),
 		SubmittedAt: time.Now(),
 	}
@@ -99,27 +99,27 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create submission: %v", err)
 	}
 
-	createIntegrationSession(t, tx, created.ID, "a")
+	createIntegrationSession(t, tx, created.UUID, "a")
 	inactive := false
-	updated, err := service.UpdateUser(context.Background(), created.ID, UpdateUserInput{IsActive: &inactive})
+	updated, err := service.UpdateUser(context.Background(), created.UUID, UpdateUserInput{IsActive: &inactive})
 	if err != nil {
 		t.Fatalf("UpdateUser(deactivate) error = %v", err)
 	}
 	if updated.DeactivatedAt == nil {
 		t.Fatal("deactivated_at = nil, want timestamp")
 	}
-	assertIntegrationSessionCount(t, tx, created.ID, 0)
-	assertIntegrationRowCount(t, tx, &model.Submission{}, "user_uuid = ?", created.ID, 1)
-	assertIntegrationRowCount(t, tx, &model.TopicAssignee{}, "user_uuid = ?", created.ID, 1)
+	assertIntegrationSessionCount(t, tx, created.UUID, 0)
+	assertIntegrationRowCount(t, tx, &model.Submission{}, "user_uuid = ?", created.UUID, 1)
+	assertIntegrationRowCount(t, tx, &model.TopicAssignee{}, "user_uuid = ?", created.UUID, 1)
 
-	createIntegrationSession(t, tx, created.ID, "b")
-	if err := service.ResetPassword(context.Background(), created.ID, "new-password"); err != nil {
+	createIntegrationSession(t, tx, created.UUID, "b")
+	if err := service.ResetPassword(context.Background(), created.UUID, "new-password"); err != nil {
 		t.Fatalf("ResetPassword() error = %v", err)
 	}
-	assertIntegrationSessionCount(t, tx, created.ID, 0)
+	assertIntegrationSessionCount(t, tx, created.UUID, 0)
 
 	var passwordHash string
-	if err := tx.Model(&model.User{}).Select("password_hash").Where("uuid = ?", created.ID).Scan(&passwordHash).Error; err != nil {
+	if err := tx.Model(&model.User{}).Select("password_hash").Where("uuid = ?", created.UUID).Scan(&passwordHash).Error; err != nil {
 		t.Fatalf("read password hash: %v", err)
 	}
 	if bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte("new-password")) != nil {
@@ -135,7 +135,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 	}
 	found := false
 	for _, user := range users {
-		if user.ID == created.ID {
+		if user.UUID == created.UUID {
 			found = true
 			break
 		}
@@ -148,7 +148,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("ListActiveUsers() error = %v", err)
 	}
 	for _, user := range activeUsers {
-		if user.ID == created.ID {
+		if user.UUID == created.UUID {
 			t.Fatal("ListActiveUsers() returned a deactivated user")
 		}
 	}
@@ -216,12 +216,12 @@ func TestUserImportServiceWithPostgreSQL(t *testing.T) {
 	assertIntegrationRowCount(t, tx, &model.User{}, "username IN ?", []string{atomicUsername, invalidUsername}, 0)
 }
 
-func createIntegrationSession(t *testing.T, db *gorm.DB, userID uuid.UUID, suffix string) {
+func createIntegrationSession(t *testing.T, db *gorm.DB, userUUID uuid.UUID, suffix string) {
 	t.Helper()
 	now := time.Now()
 	session := model.Session{
 		TokenHash:  "integration-session-" + suffix + "------------------------------------------",
-		UserID:     userID,
+		UserUUID:   userUUID,
 		ExpiresAt:  now.Add(time.Hour),
 		LastSeenAt: now,
 		CreatedAt:  now,
@@ -231,9 +231,9 @@ func createIntegrationSession(t *testing.T, db *gorm.DB, userID uuid.UUID, suffi
 	}
 }
 
-func assertIntegrationSessionCount(t *testing.T, db *gorm.DB, userID uuid.UUID, want int64) {
+func assertIntegrationSessionCount(t *testing.T, db *gorm.DB, userUUID uuid.UUID, want int64) {
 	t.Helper()
-	assertIntegrationRowCount(t, db, &model.Session{}, "user_uuid = ?", userID, want)
+	assertIntegrationRowCount(t, db, &model.Session{}, "user_uuid = ?", userUUID, want)
 }
 
 func assertIntegrationRowCount(t *testing.T, db *gorm.DB, value any, query string, argument any, want int64) {

@@ -58,7 +58,7 @@ type Comparison struct {
 }
 
 type Division struct {
-	ID        uuid.UUID `json:"division_id" gorm:"column:uuid"`
+	UUID      uuid.UUID `json:"uuid"`
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	ShortName string    `json:"short_name"`
@@ -101,10 +101,10 @@ type Service struct {
 func NewService(db *gorm.DB) *Service { return &Service{db: db, now: time.Now} }
 
 type aggregate struct {
-	Year       int16
-	Semester   int16
-	DivisionID uuid.UUID `gorm:"column:division_uuid"`
-	Metrics    `gorm:"embedded"`
+	Year         int16
+	Semester     int16
+	DivisionUUID uuid.UUID
+	Metrics      `gorm:"embedded"`
 }
 
 // Report includes open and closed topics. All queries share one read-only
@@ -118,7 +118,7 @@ func (s *Service) Report(ctx context.Context, profile auth.Profile, filter Filte
 
 // ReportForDivision uses the same calculations, with scope applied in SQL.
 func (s *Service) ReportForDivision(ctx context.Context, profile auth.Profile, code string, filter Filter) (Report, error) {
-	if profile.User.ID == uuid.Nil || (!profile.User.IsExec && len(profile.HeadDivisions) == 0) {
+	if profile.User.UUID == uuid.Nil || (!profile.User.IsExec && len(profile.HeadDivisions) == 0) {
 		return Report{}, ErrForbidden
 	}
 	code = strings.ToLower(strings.TrimSpace(code))
@@ -151,10 +151,10 @@ func (s *Service) report(ctx context.Context, profile auth.Profile, filter Filte
 			if len(divisions) == 0 {
 				return ErrDivisionNotFound
 			}
-			if !authorization.CanViewDivisionStats(profile, divisions[0].ID) {
+			if !authorization.CanViewDivisionStats(profile, divisions[0].UUID) {
 				return ErrForbidden
 			}
-			aggregateDB = tx.Where("t.division_uuid = ?", divisions[0].ID)
+			aggregateDB = tx.Where("t.division_uuid = ?", divisions[0].UUID)
 		}
 		var year model.AcademicYear
 		query := tx
@@ -242,8 +242,8 @@ func buildReport(period, previous Period, trendPeriods []Period, divisions []mod
 		Divisions: make([]DivisionComparison, 0, len(divisions)), Trend: make([]TrendPeriod, 0, len(trendPeriods))}
 	var currentSchool, previousSchool Metrics
 	for _, division := range divisions {
-		current := periodMetrics(rows, period, division.ID)
-		prior := periodMetrics(rows, previous, division.ID)
+		current := periodMetrics(rows, period, division.UUID)
+		prior := periodMetrics(rows, previous, division.UUID)
 		result.Divisions = append(result.Divisions, DivisionComparison{Division: publicDivision(division), Comparison: compare(current, prior)})
 		addMetrics(&currentSchool, current)
 		addMetrics(&previousSchool, prior)
@@ -252,7 +252,7 @@ func buildReport(period, previous Period, trendPeriods []Period, divisions []mod
 	for _, period := range trendPeriods {
 		point := TrendPeriod{Year: period.Year, Semester: *period.Semester, Divisions: make([]DivisionMetrics, 0, len(divisions))}
 		for _, division := range divisions {
-			metrics := periodMetrics(rows, period, division.ID)
+			metrics := periodMetrics(rows, period, division.UUID)
 			point.Divisions = append(point.Divisions, DivisionMetrics{Division: publicDivision(division), Metrics: metrics})
 			addMetrics(&point.School, metrics)
 		}
@@ -263,13 +263,13 @@ func buildReport(period, previous Period, trendPeriods []Period, divisions []mod
 }
 
 func publicDivision(division model.Division) Division {
-	return Division{ID: division.ID, Code: division.Code, Name: division.Name, ShortName: division.ShortName}
+	return Division{UUID: division.UUID, Code: division.Code, Name: division.Name, ShortName: division.ShortName}
 }
 
 func periodMetrics(rows []aggregate, period Period, division uuid.UUID) Metrics {
 	var result Metrics
 	for _, row := range rows {
-		if row.Year == period.Year && row.DivisionID == division && (period.Semester == nil || row.Semester == *period.Semester) {
+		if row.Year == period.Year && row.DivisionUUID == division && (period.Semester == nil || row.Semester == *period.Semester) {
 			addMetrics(&result, row.Metrics)
 		}
 	}

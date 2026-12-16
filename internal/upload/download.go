@@ -22,11 +22,11 @@ type OpenedFile struct {
 
 // Open ตรวจสิทธิ์ด้วยกติกาเดียวกับตารางคำตอบก่อนเปิด stream จาก storage.
 // การล็อกแบบ SHARE ทำให้การแก้ submission ไม่สามารถ trash ไฟล์ระหว่างตรวจสิทธิ์และเปิด stream ได้.
-func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profile) (OpenedFile, error) {
-	if fileID == uuid.Nil {
+func (s *Service) Open(ctx context.Context, fileUUID uuid.UUID, profile auth.Profile) (OpenedFile, error) {
+	if fileUUID == uuid.Nil {
 		return OpenedFile{}, ErrInvalidUpload
 	}
-	if profile.User.ID == uuid.Nil {
+	if profile.User.UUID == uuid.Nil {
 		return OpenedFile{}, ErrFileForbidden
 	}
 
@@ -34,7 +34,7 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var file model.File
 		result := tx.Clauses(clause.Locking{Strength: "SHARE"}).
-			Where("uuid = ? AND status IN ?", fileID, []string{model.FileAttached, model.FileStaged}).
+			Where("uuid = ? AND status IN ?", fileUUID, []string{model.FileAttached, model.FileStaged}).
 			Limit(1).Find(&file)
 		if result.Error != nil {
 			return fmt.Errorf("find downloadable file: %w", result.Error)
@@ -43,11 +43,11 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 			return ErrFileNotFound
 		}
 		if file.Status == model.FileStaged {
-			if file.UploadedByID != profile.User.ID {
+			if file.UploadedByUUID != profile.User.UUID {
 				return ErrFileNotFound
 			}
 			var count int64
-			if err := tx.Table("draft_files f").Joins("JOIN submission_drafts d ON d.uuid=f.draft_uuid").Joins("JOIN topic_assignees a ON a.topic_uuid=d.topic_uuid AND a.user_uuid=d.user_uuid").Where("f.file_uuid=? AND d.user_uuid=?", file.ID, profile.User.ID).Count(&count).Error; err != nil {
+			if err := tx.Table("draft_files f").Joins("JOIN submission_drafts d ON d.uuid=f.draft_uuid").Joins("JOIN topic_assignees a ON a.topic_uuid=d.topic_uuid AND a.user_uuid=d.user_uuid").Where("f.file_uuid=? AND d.user_uuid=?", file.UUID, profile.User.UUID).Count(&count).Error; err != nil {
 				return err
 			}
 			if count == 0 {
@@ -60,14 +60,14 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 			opened = OpenedFile{File: file, Content: content}
 			return nil
 		}
-		if file.SubmissionID == nil {
+		if file.SubmissionUUID == nil {
 			return ErrFileNotFound
 		}
 
 		var topic model.Topic
 		result = tx.Clauses(clause.Locking{Strength: "SHARE"}).
 			Select("uuid", "division_uuid", "created_by_uuid", "is_secret").
-			Where("uuid = ?", file.TopicID).Limit(1).Find(&topic)
+			Where("uuid = ?", file.TopicUUID).Limit(1).Find(&topic)
 		if result.Error != nil {
 			return fmt.Errorf("find downloadable file topic: %w", result.Error)
 		}
@@ -78,7 +78,7 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 		var submission model.Submission
 		result = tx.Clauses(clause.Locking{Strength: "SHARE"}).
 			Select("uuid", "topic_uuid", "user_uuid").
-			Where("uuid = ? AND topic_uuid = ?", *file.SubmissionID, file.TopicID).
+			Where("uuid = ? AND topic_uuid = ?", *file.SubmissionUUID, file.TopicUUID).
 			Limit(1).Find(&submission)
 		if result.Error != nil {
 			return fmt.Errorf("find downloadable file submission: %w", result.Error)
@@ -87,7 +87,7 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 			return ErrFileNotFound
 		}
 
-		if !authorization.CanViewAllTopicSubmissions(profile, topic) && submission.UserID != profile.User.ID {
+		if !authorization.CanViewAllTopicSubmissions(profile, topic) && submission.UserUUID != profile.User.UUID {
 			return ErrFileForbidden
 		}
 

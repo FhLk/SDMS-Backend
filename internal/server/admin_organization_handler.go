@@ -26,7 +26,7 @@ type adminOrganizationHandler struct {
 }
 
 type setDivisionHeadRequest struct {
-	UserID uuid.UUID `json:"user_id"`
+	UserUUID uuid.UUID `json:"user_uuid"`
 }
 
 type createAcademicYearRequest struct {
@@ -39,7 +39,7 @@ type setCurrentAcademicYearRequest struct {
 }
 
 type divisionHeadUserResponse struct {
-	ID        uuid.UUID `json:"user_id"`
+	UUID      uuid.UUID `json:"uuid"`
 	Username  string    `json:"username"`
 	Prefix    string    `json:"prefix"`
 	FirstName string    `json:"first_name"`
@@ -48,7 +48,7 @@ type divisionHeadUserResponse struct {
 }
 
 type adminDivisionResponse struct {
-	ID        uuid.UUID                 `json:"division_id"`
+	UUID      uuid.UUID                 `json:"uuid"`
 	Code      string                    `json:"code"`
 	Name      string                    `json:"name"`
 	ShortName string                    `json:"short_name"`
@@ -57,7 +57,7 @@ type adminDivisionResponse struct {
 }
 
 type academicYearResponse struct {
-	ID              uuid.UUID `json:"academic_year_id"`
+	UUID            uuid.UUID `json:"uuid"`
 	Year            int16     `json:"year"`
 	IsCurrent       bool      `json:"is_current"`
 	CurrentSemester int16     `json:"current_semester"`
@@ -92,7 +92,7 @@ func (h adminOrganizationHandler) setDivisionHead(c fiber.Ctx) error {
 	if err := c.Bind().Body(&request); err != nil {
 		return apperror.Wrap(fiber.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", err)
 	}
-	division, err := h.service.SetDivisionHead(c.Context(), c.Params("code"), request.UserID)
+	division, err := h.service.SetDivisionHead(c.Context(), c.Params("code"), request.UserUUID)
 	if err != nil {
 		return mapAdminOrganizationError(err)
 	}
@@ -126,7 +126,7 @@ func (h adminOrganizationHandler) listPublicAcademicYears(c fiber.Ctx) error {
 	response := make([]academicYearResponse, 0, len(years))
 	for _, year := range years {
 		response = append(response, academicYearResponse{
-			ID:              year.ID,
+			UUID:            year.UUID,
 			Year:            year.Year,
 			IsCurrent:       year.IsCurrent,
 			CurrentSemester: year.CurrentSemester,
@@ -218,7 +218,7 @@ func mapAdminOrganizationError(err error) error {
 
 func newAdminDivisionResponse(division model.Division) adminDivisionResponse {
 	response := adminDivisionResponse{
-		ID:        division.ID,
+		UUID:      division.UUID,
 		Code:      division.Code,
 		Name:      division.Name,
 		ShortName: division.ShortName,
@@ -226,7 +226,7 @@ func newAdminDivisionResponse(division model.Division) adminDivisionResponse {
 	}
 	if division.HeadUser != nil {
 		response.HeadUser = &divisionHeadUserResponse{
-			ID:        division.HeadUser.ID,
+			UUID:      division.HeadUser.UUID,
 			Username:  division.HeadUser.Username,
 			Prefix:    division.HeadUser.Prefix,
 			FirstName: division.HeadUser.FirstName,

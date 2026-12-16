@@ -2,7 +2,7 @@
 
 เอกสารนี้เป็นสัญญา API ฉบับรวมของ SDMS ครอบคลุม API หลัก 53 operations รวมความสามารถแอดมิน ผู้บริหาร หัวหน้าฝ่าย และเครื่องมือส่วนตัวของครู พร้อม request/response และขอบเขตสิทธิ์ตามโค้ดปัจจุบัน
 
-อัปเดตล่าสุด: 11 ธันวาคม 2569 — ตรวจเทียบกับ routes, request/response structs และ response helpers ใน `internal/server`
+อัปเดตล่าสุด: 10 ธันวาคม 2569 — ตรวจเทียบกับ routes, request/response structs และ response helpers ใน `internal/server`
 
 อ่านตามงานที่ต้องเชื่อมต่อ:
 
@@ -17,27 +17,6 @@
 | คุณครู / บัญชีส่วนตัว | [โปรไฟล์ รหัสผ่าน ร่าง และแจ้งเตือน](#14-เครื่องมือส่วนตัวสำหรับคุณครู) |
 
 ## ข้อมูลทั่วไป
-
-### การเปลี่ยนชื่อรหัสใน API 2.0
-
-ใช้ชื่อรหัสตามข้อมูลที่อ้างถึงทั้ง path, query, multipart, request และ response:
-
-| ข้อมูล | ชื่อรหัส |
-|---|---|
-| หัวข้อ | `topic_id` |
-| ช่องในแบบฟอร์ม | `field_id` |
-| ไฟล์อัปโหลดและไฟล์แนบ | `file_id` |
-| คำตอบที่ส่งแล้ว | `submission_id` |
-| บุคลากร | `user_id` |
-| ฝ่าย | `division_id` |
-| ปีการศึกษา | `academic_year_id` |
-| ร่าง | `draft_id` |
-| การแจ้งเตือน | `notification_id` |
-| Audit event | `audit_id` |
-
-ชื่อความสัมพันธ์ใช้ `created_by_id`, `uploaded_by_id`, `actor_id`, `target_id` และรายการผู้ต้องส่งใช้ `assignee_ids` ค่ารหัสยังเป็น UUID string เหมือนเดิม ตัวอย่างเช่น `POST /uploads` รับ `topic_id`, `field_id`, `file` และคืน `data.file_id`; การแก้ช่องเดิมส่ง `fields[].field_id`
-
-การเปลี่ยนนี้เป็น breaking change: client ต้องอ่านและส่งชื่อใหม่ตาม OpenAPI 2.0 ไม่ส่งชื่อเก่าปะปนกัน ชื่อคอลัมน์ PostgreSQL เดิมยังคงอยู่ผ่าน GORM column mapping จึงไม่ต้องเปลี่ยนชนิดรหัสหรือย้ายข้อมูลฐานข้อมูลเพื่อใช้โค้ดชุดนี้
 
 - Base URL สำหรับ local development ตามค่า default: `http://localhost:8081/api`
 - Base URL บน Cloudflare: `https://<โดเมนของระบบ>/api` โดยใช้โดเมน Worker เดิมหรือ custom domain ที่ผูกไว้
@@ -154,7 +133,7 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `PATCH` | `/me` | ผู้ใช้ | แก้คำนำหน้า ชื่อ และนามสกุลของตน |
 | `POST` | `/me/password` | ผู้ใช้ | เปลี่ยนรหัสผ่านพร้อมยกเลิกทุก session |
 | `GET` | `/me/notifications` | ผู้ใช้ | การแจ้งเตือนในระบบของตน |
-| `POST` | `/me/notifications/{notification_id}/read` | ผู้ใช้ | ทำเครื่องหมายการแจ้งเตือนของตนว่าอ่านแล้ว |
+| `POST` | `/me/notifications/{uuid}/read` | ผู้ใช้ | ทำเครื่องหมายการแจ้งเตือนของตนว่าอ่านแล้ว |
 | `GET` | `/users` | ผู้ใช้ | directory บุคลากรที่เปิดใช้งาน |
 | `GET` | `/years` | ผู้ใช้ | รายการปีการศึกษา |
 
@@ -165,21 +144,21 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `GET` | `/divisions` | ผู้ใช้ | รายการฝ่าย |
 | `GET` | `/divisions/{code}/topics` | ผู้ใช้ | รายการหัวข้อของฝ่าย |
 | `POST` | `/topics` | ผู้จัดการฝ่าย | สร้างหัวข้อ |
-| `PATCH` | `/topics/{topic_id}` | ผู้แก้หัวข้อ | แก้หัวข้อ |
-| `POST` | `/topics/{topic_id}/close` | ผู้แก้หัวข้อ | ปิดรับคำตอบ |
-| `POST` | `/topics/{topic_id}/reopen` | ผู้แก้หัวข้อ | เปิดรับคำตอบอีกครั้ง |
-| `DELETE` | `/topics/{topic_id}` | ผู้แก้หัวข้อ | ลบหัวข้อที่ยังไม่มีคำตอบ |
-| `GET` | `/topics/{topic_id}` | ผู้ใช้ตาม scope | รายละเอียดหัวข้อและตารางคำตอบ |
-| `GET` | `/topics/{topic_id}/pending-names` | ผู้บริหาร/ผู้แก้หัวข้อ | รายชื่อผู้ที่ยังไม่ส่ง |
+| `PATCH` | `/topics/{uuid}` | ผู้แก้หัวข้อ | แก้หัวข้อ |
+| `POST` | `/topics/{uuid}/close` | ผู้แก้หัวข้อ | ปิดรับคำตอบ |
+| `POST` | `/topics/{uuid}/reopen` | ผู้แก้หัวข้อ | เปิดรับคำตอบอีกครั้ง |
+| `DELETE` | `/topics/{uuid}` | ผู้แก้หัวข้อ | ลบหัวข้อที่ยังไม่มีคำตอบ |
+| `GET` | `/topics/{uuid}` | ผู้ใช้ตาม scope | รายละเอียดหัวข้อและตารางคำตอบ |
+| `GET` | `/topics/{uuid}/pending-names` | ผู้บริหาร/ผู้แก้หัวข้อ | รายชื่อผู้ที่ยังไม่ส่ง |
 | `GET` | `/me/pending` | ผู้ใช้ | หัวข้อเปิดที่ตนยังไม่ส่ง |
-| `GET` | `/topics/{topic_id}/my-submission` | ผู้ใช้ | แบบฟอร์มและคำตอบของตน |
-| `PUT` | `/topics/{topic_id}/my-submission` | ผู้ที่ถูกกำหนด | สร้างหรือแก้คำตอบ |
-| `GET` | `/topics/{topic_id}/my-draft` | ผู้ได้รับมอบหมาย | อ่านร่างส่วนตัว |
-| `PUT` | `/topics/{topic_id}/my-draft` | ผู้ได้รับมอบหมาย | บันทึกร่างระหว่างเปิดรับ |
-| `DELETE` | `/topics/{topic_id}/my-draft` | ผู้ได้รับมอบหมาย | ล้างร่างโดยไม่ลบคำตอบจริง |
+| `GET` | `/topics/{uuid}/my-submission` | ผู้ใช้ | แบบฟอร์มและคำตอบของตน |
+| `PUT` | `/topics/{uuid}/my-submission` | ผู้ที่ถูกกำหนด | สร้างหรือแก้คำตอบ |
+| `GET` | `/topics/{uuid}/my-draft` | ผู้ได้รับมอบหมาย | อ่านร่างส่วนตัว |
+| `PUT` | `/topics/{uuid}/my-draft` | ผู้ได้รับมอบหมาย | บันทึกร่างระหว่างเปิดรับ |
+| `DELETE` | `/topics/{uuid}/my-draft` | ผู้ได้รับมอบหมาย | ล้างร่างโดยไม่ลบคำตอบจริง |
 | `POST` | `/uploads` | ผู้ที่ถูกกำหนด | อัปโหลดไฟล์แบบ staged |
-| `DELETE` | `/uploads/{file_id}` | เจ้าของไฟล์ staged | ลบไฟล์ที่ยังไม่ attached และไม่ได้จองในร่าง |
-| `GET` | `/files/{file_id}` | ผู้ใช้ตาม scope | ดาวน์โหลดไฟล์ attached หรือไฟล์ร่างของตน |
+| `DELETE` | `/uploads/{uuid}` | เจ้าของไฟล์ staged | ลบไฟล์ที่ยังไม่ attached และไม่ได้จองในร่าง |
+| `GET` | `/files/{uuid}` | ผู้ใช้ตาม scope | ดาวน์โหลดไฟล์ attached หรือไฟล์ร่างของตน |
 
 ### หน้าแรก รายงาน แฟ้ม และค้นหา — 11 operations
 
@@ -205,8 +184,8 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `GET` | `/admin/audit-logs` | ประวัติการเปลี่ยนแปลงพร้อมตัวกรองและ cursor |
 | `GET` | `/admin/users` | รายการผู้ใช้ทั้งหมด |
 | `POST` | `/admin/users` | สร้างผู้ใช้ |
-| `PATCH` | `/admin/users/{user_id}` | แก้หรือเปิด/ปิดผู้ใช้ |
-| `POST` | `/admin/users/{user_id}/password` | ตั้งรหัสผ่านใหม่ |
+| `PATCH` | `/admin/users/{uuid}` | แก้หรือเปิด/ปิดผู้ใช้ |
+| `POST` | `/admin/users/{uuid}/password` | ตั้งรหัสผ่านใหม่ |
 | `POST` | `/admin/users/import` | นำเข้าผู้ใช้จาก CSV/XLSX |
 | `GET` | `/admin/users/import/template.csv` | ดาวน์โหลด CSV template |
 | `GET` | `/admin/users/import/template.xlsx` | ดาวน์โหลด XLSX template |
@@ -237,7 +216,7 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
 
 ```json
 {
-  "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+  "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
   "code": "aca",
   "name": "ฝ่ายวิชาการ",
   "short_name": "วิชาการ"
@@ -250,15 +229,15 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
 
 ```json
 {
-  "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+  "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
   "division": {
-    "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
     "code": "aca",
     "name": "ฝ่ายวิชาการ",
     "short_name": "วิชาการ"
   },
   "academic_year": {
-    "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
     "year": 2569
   },
   "semester": 1,
@@ -266,10 +245,10 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
   "due_date": "2026-11-30",
   "is_open": true,
   "is_secret": false,
-  "created_by_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
+  "created_by_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
   "fields": [
     {
-      "field_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40003",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40003",
       "position": 1,
       "type": "text",
       "label": "ชื่อกิจกรรม",
@@ -278,7 +257,7 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
     }
   ],
   "assignee_count": 2,
-  "assignee_ids": [
+  "assignee_uuids": [
     "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
     "0199d6d0-bec9-7aa0-b2d8-96dc6fb30008"
   ],
@@ -288,7 +267,7 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
 }
 ```
 
-`assignee_ids` จะมีใน response ของ endpoint จัดการหัวข้อ และใน `GET /topics/{topic_id}` เฉพาะเมื่อผู้เรียกมีสิทธิ์แก้หัวข้อ ผู้ใช้ทั่วไปจะไม่เห็น property นี้ แต่ยังเห็น `assignee_count`
+`assignee_uuids` จะมีใน response ของ endpoint จัดการหัวข้อ และใน `GET /topics/{uuid}` เฉพาะเมื่อผู้เรียกมีสิทธิ์แก้หัวข้อ ผู้ใช้ทั่วไปจะไม่เห็น property นี้ แต่ยังเห็น `assignee_count`
 
 ### ชนิดของ field และค่าใน submission
 
@@ -344,13 +323,7 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
 Response `200 OK`:
 
 ```json
-{
-  "status": 200,
-  "data": {
-    "status": "ok"
-  },
-  "message": "success"
-}
+{"status":200,"data":{"status":"ok"},"message":"success"}
 ```
 
 ### `POST /auth/login`
@@ -369,10 +342,7 @@ Request:
 Response `200 OK`:
 
 ```json
-{
-  "status": 200,
-  "message": "success"
-}
+{"status":200,"message":"success"}
 ```
 
 กรณีผิดพลาด: request ไม่ครบตอบ `400`; credential ไม่ถูกต้องตอบ `401`
@@ -384,10 +354,7 @@ Response `200 OK`:
 Response `200 OK`:
 
 ```json
-{
-  "status": 200,
-  "message": "success"
-}
+{"status":200,"message":"success"}
 ```
 
 ### `GET /me`
@@ -398,7 +365,7 @@ Response `200 OK`:
 {
   "status": 200,
   "data": {
-    "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
     "username": "teacher.one",
     "prefix": "นาง",
     "first_name": "สมหญิง",
@@ -408,30 +375,10 @@ Response `200 OK`:
     "is_exec": false,
     "is_admin": false,
     "divisions": [
-      {
-        "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
-        "code": "aca",
-        "name": "ฝ่ายวิชาการ",
-        "short_name": "วิชาการ"
-      },
-      {
-        "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30002",
-        "code": "bud",
-        "name": "ฝ่ายงบประมาณ",
-        "short_name": "งบประมาณ"
-      },
-      {
-        "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30003",
-        "code": "per",
-        "name": "ฝ่ายบุคคล",
-        "short_name": "บุคคล"
-      },
-      {
-        "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
-        "code": "gen",
-        "name": "ฝ่ายทั่วไป",
-        "short_name": "ทั่วไป"
-      }
+      {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30001","code":"aca","name":"ฝ่ายวิชาการ","short_name":"วิชาการ"},
+      {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30002","code":"bud","name":"ฝ่ายงบประมาณ","short_name":"งบประมาณ"},
+      {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30003","code":"per","name":"ฝ่ายบุคคล","short_name":"บุคคล"},
+      {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30004","code":"gen","name":"ฝ่ายทั่วไป","short_name":"ทั่วไป"}
     ],
     "head_divisions": []
   },
@@ -454,36 +401,16 @@ Response `200 OK`:
   "status": 200,
   "data": [
     {
-      "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
       "prefix": "นาง",
       "first_name": "สมหญิง",
       "last_name": "ใจดี",
       "full_name": "นางสมหญิง ใจดี",
       "divisions": [
-        {
-          "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
-          "code": "aca",
-          "name": "ฝ่ายวิชาการ",
-          "short_name": "วิชาการ"
-        },
-        {
-          "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30002",
-          "code": "bud",
-          "name": "ฝ่ายงบประมาณ",
-          "short_name": "งบประมาณ"
-        },
-        {
-          "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30003",
-          "code": "per",
-          "name": "ฝ่ายบุคคล",
-          "short_name": "บุคคล"
-        },
-        {
-          "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
-          "code": "gen",
-          "name": "ฝ่ายทั่วไป",
-          "short_name": "ทั่วไป"
-        }
+        {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30001","code":"aca","name":"ฝ่ายวิชาการ","short_name":"วิชาการ"},
+        {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30002","code":"bud","name":"ฝ่ายงบประมาณ","short_name":"งบประมาณ"},
+        {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30003","code":"per","name":"ฝ่ายบุคคล","short_name":"บุคคล"},
+        {"uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30004","code":"gen","name":"ฝ่ายทั่วไป","short_name":"ทั่วไป"}
       ],
       "is_topic_assignee_eligible": true
     }
@@ -503,7 +430,7 @@ Response `200 OK`:
   "status": 200,
   "data": [
     {
-      "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
       "year": 2569,
       "is_current": true,
       "current_semester": 1
@@ -524,7 +451,7 @@ Response `200 OK`: `data` เป็น array ของ Division ที่มี 
   "status": 200,
   "data": [
     {
-      "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
       "code": "aca",
       "name": "ฝ่ายวิชาการ",
       "short_name": "วิชาการ",
@@ -550,26 +477,26 @@ Response `200 OK`:
   "status": 200,
   "data": {
     "division": {
-      "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
       "code": "aca",
       "name": "ฝ่ายวิชาการ",
       "short_name": "วิชาการ",
       "sort_order": 1
     },
     "academic_year": {
-      "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
       "year": 2569,
       "is_current": true
     },
     "topics": [
       {
-        "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+        "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
         "semester": 1,
         "title": "รายงานประจำเดือน",
         "due_date": "2026-11-30",
         "is_open": true,
         "is_secret": false,
-        "created_by_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
+        "created_by_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
         "submitted_count": 1,
         "assignee_count": 2,
         "is_assigned": true,
@@ -591,17 +518,17 @@ Response `200 OK`:
 
 ### `POST /topics`
 
-ผู้เรียกต้องเป็นแอดมินหรือหัวหน้าฝ่ายที่ตรงกับ `division_id`
+ผู้เรียกต้องเป็นแอดมินหรือหัวหน้าฝ่ายที่ตรงกับ `division_uuid`
 
 Request:
 
 ```json
 {
-  "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+  "division_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
   "title": "รายงานผลการดำเนินงานประจำเดือน",
   "due_date": "2026-11-30",
   "is_secret": false,
-  "assignee_ids": [
+  "assignee_uuids": [
     "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
     "0199d6d0-bec9-7aa0-b2d8-96dc6fb30008"
   ],
@@ -630,26 +557,26 @@ Request:
 - ต้องมี field 1-100 ช่อง; label ยาวไม่เกิน 120 ตัวอักษรและ position ห้ามซ้ำ
 - `required` มีค่าเริ่มต้นเป็น `true`
 - `choice` ต้องมีตัวเลือกไม่ซ้ำ 2-100 ค่า แต่ละค่าไม่เกิน 120 ตัวอักษร
-- `assignee_ids` ต้องมีอย่างน้อย 1 UUID และห้ามซ้ำ
+- `assignee_uuids` ต้องมีอย่างน้อย 1 UUID และห้ามซ้ำ
 - ผู้ต้องส่งที่เลือกต้องเป็นบัญชีที่เปิดใช้งานและไม่ใช่แอดมิน โดยเลือกหัวหน้าฝ่ายและผู้บริหารได้
-- หากไม่ส่ง `assignee_ids` ระบบเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
+- หากไม่ส่ง `assignee_uuids` ระบบเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
 - ปีและภาคเรียนมาจากปีการศึกษาปัจจุบัน
 
-Response `200 OK`: `data` เป็น Topic พร้อม `assignee_ids`
+Response `200 OK`: `data` เป็น Topic พร้อม `assignee_uuids`
 
 ```json
 {
   "status": 200,
   "data": {
-    "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
     "division": {
-      "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
       "code": "aca",
       "name": "ฝ่ายวิชาการ",
       "short_name": "วิชาการ"
     },
     "academic_year": {
-      "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
       "year": 2569
     },
     "semester": 1,
@@ -657,10 +584,10 @@ Response `200 OK`: `data` เป็น Topic พร้อม `assignee_ids`
     "due_date": "2026-11-30",
     "is_open": true,
     "is_secret": false,
-    "created_by_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
+    "created_by_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004",
     "fields": [
       {
-        "field_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40003",
+        "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40003",
         "position": 1,
         "type": "text",
         "label": "ชื่อกิจกรรม",
@@ -669,7 +596,7 @@ Response `200 OK`: `data` เป็น Topic พร้อม `assignee_ids`
       }
     ],
     "assignee_count": 2,
-    "assignee_ids": [
+    "assignee_uuids": [
       "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
       "0199d6d0-bec9-7aa0-b2d8-96dc6fb30008"
     ],
@@ -683,7 +610,7 @@ Response `200 OK`: `data` เป็น Topic พร้อม `assignee_ids`
 
 กรณีผิดพลาดที่สำคัญ: ไม่พบฝ่ายหรือปีปัจจุบัน, ระบบไม่มีบัญชีที่เปิดใช้งาน หรือข้อมูลไม่ผ่าน validation
 
-### `PATCH /topics/{topic_id}`
+### `PATCH /topics/{uuid}`
 
 ส่งเฉพาะ property ที่ต้องแก้ได้:
 
@@ -692,32 +619,32 @@ Response `200 OK`: `data` เป็น Topic พร้อม `assignee_ids`
   "title": "รายงานฉบับแก้ไข",
   "due_date": "2026-12-15",
   "is_secret": true,
-  "assignee_ids": [
+  "assignee_uuids": [
     "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007"
   ]
 }
 ```
 
-- ต้องส่งอย่างน้อยหนึ่งใน `title`, `due_date`, `is_secret`, `fields`, `assignee_ids`
-- `assignee_ids` เป็นรายชื่อฉบับเต็ม: UUID ที่หายไปจะถูกถอด และ UUID ใหม่จะถูกเพิ่ม
+- ต้องส่งอย่างน้อยหนึ่งใน `title`, `due_date`, `is_secret`, `fields`, `assignee_uuids`
+- `assignee_uuids` เป็นรายชื่อฉบับเต็ม: UUID ที่หายไปจะถูกถอด และ UUID ใหม่จะถูกเพิ่ม
 - UUID ที่เพิ่มใหม่ต้องเป็นบัญชีที่เปิดใช้งาน ส่วนผู้ที่อยู่ในรายชื่อเดิมสามารถคงไว้ได้แม้ถูกปิดบัญชีภายหลัง
 - ถอดผู้ที่มี submission แล้วไม่ได้และตอบ `409`
-- ถ้าไม่ส่ง `assignee_ids` รายชื่อเดิมจะไม่เปลี่ยน
+- ถ้าไม่ส่ง `assignee_uuids` รายชื่อเดิมจะไม่เปลี่ยน
 - ถ้าส่ง `fields` ต้องส่งฟอร์มฉบับเต็ม ช่องเดิมต้องมี `uuid`; ช่องใหม่ไม่ส่ง `uuid`; ช่องเดิมที่ไม่อยู่ในรายการจะถูกลบหรือซ่อนหากมีคำตอบแล้ว
 - เปลี่ยน `type` ของ field หลังมี submission ไม่ได้และตอบ `409`
 - ช่องเดิมที่ไม่ส่ง `required` จะคงค่าเดิม ช่องใหม่ใช้ `true`
 
-Response `200 OK` ใช้ envelope เดียวกับการสร้างหัวข้อ โดย `data` เป็น Topic ล่าสุดพร้อม `assignee_ids`
+Response `200 OK` ใช้ envelope เดียวกับการสร้างหัวข้อ โดย `data` เป็น Topic ล่าสุดพร้อม `assignee_uuids`
 
-### `POST /topics/{topic_id}/close`
+### `POST /topics/{uuid}/close`
 
 ไม่ใช้ request body ปิดรับคำตอบและตอบ `200 OK` ใน success envelope โดย `data` เป็น Topic ล่าสุดที่มี `is_open: false` และเวลาปิดใน `closed_at`
 
-### `POST /topics/{topic_id}/reopen`
+### `POST /topics/{uuid}/reopen`
 
 ไม่ใช้ request body เปิดรับคำตอบอีกครั้งและตอบ `200 OK` ใน success envelope โดย `data` เป็น Topic ล่าสุดที่มี `is_open: true`; ค่า `closed_at` ยังคงเวลาปิดล่าสุด
 
-### `DELETE /topics/{topic_id}`
+### `DELETE /topics/{uuid}`
 
 Response `200 OK` ใช้ success envelope แบบไม่มี `data`; หัวข้อที่มี submission แล้วลบไม่ได้และตอบ `409`
 
@@ -741,10 +668,10 @@ Response `200 OK`:
   "status": 200,
   "data": [
     {
-      "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
       "division": {},
       "academic_year": {
-        "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
+        "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
         "year": 2569
       },
       "semester": 1,
@@ -752,7 +679,7 @@ Response `200 OK`:
       "due_date": "2026-11-30",
       "is_secret": false,
       "status": "pending",
-      "created_by_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004"
+      "created_by_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30004"
     }
   ],
   "message": "success"
@@ -761,7 +688,7 @@ Response `200 OK`:
 
 `status` ใน endpoint นี้เป็น `pending` หรือ `overdue`
 
-### `GET /topics/{topic_id}/my-submission`
+### `GET /topics/{uuid}/my-submission`
 
 ผู้ใช้ต้องอยู่ในรายชื่อผู้ต้องส่ง
 
@@ -773,12 +700,12 @@ Response `200 OK`:
   "data": {
     "topic": {},
     "submission": {
-      "submission_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50001",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50001",
       "values": {},
       "files": [
         {
-          "file_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50002",
-          "field_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40004",
+          "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50002",
+          "field_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40004",
           "original_name": "evidence.pdf",
           "mime_type": "application/pdf",
           "size_bytes": 10240,
@@ -796,7 +723,7 @@ Response `200 OK`:
 
 ถ้ายังไม่เคยส่ง `submission` เป็น `null`
 
-### `PUT /topics/{topic_id}/my-submission`
+### `PUT /topics/{uuid}/my-submission`
 
 Request ใช้รูปแบบ `values` ตามตารางชนิด field ด้านบน:
 
@@ -811,7 +738,7 @@ Request ใช้รูปแบบ `values` ตามตารางชนิ�
 }
 ```
 
-Response `200 OK` มีรูปแบบเดียวกับ `GET /topics/{topic_id}/my-submission`
+Response `200 OK` มีรูปแบบเดียวกับ `GET /topics/{uuid}/my-submission`
 
 - สร้างเมื่อยังไม่มี submission และแก้ของเดิมเมื่อมีแล้ว
 - `submitted_at` เก็บเวลาส่งครั้งแรกและไม่เปลี่ยนเมื่อแก้
@@ -822,7 +749,7 @@ Response `200 OK` มีรูปแบบเดียวกับ `GET /topics/
 
 กรณีผิดพลาด: ไม่พบหัวข้อ, หัวข้อปิด, ไม่มีสิทธิ์ หรือข้อมูลไม่ผ่าน validation
 
-### `GET /topics/{topic_id}`
+### `GET /topics/{uuid}`
 
 คืน Topic และหนึ่งแถวต่อผู้ต้องส่ง
 
@@ -844,14 +771,14 @@ Response `200 OK`:
     "rows": [
       {
         "user": {
-          "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+          "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
           "username": "teacher.one",
           "prefix": "นาง",
           "first_name": "สมหญิง",
           "last_name": "ใจดี",
           "full_name": "นางสมหญิง ใจดี"
         },
-        "submission_id": null,
+        "submission_uuid": null,
         "values": {
           "0199d6d0-bec9-7aa0-b2d8-96dc6fb40003": null
         },
@@ -868,7 +795,7 @@ Response `200 OK`:
 
 หัวข้อทั่วไปเปิดให้ผู้ใช้ที่ login เห็นทุกแถว หัวข้อลับเปิดทุกแถวเฉพาะผู้บริหาร หัวหน้าฝ่าย และผู้สร้าง ผู้ต้องส่งทั่วไปเห็นเฉพาะแถวตนเอง ส่วนผู้ที่ไม่ถูกกำหนดจะได้ `rows: []`
 
-### `GET /topics/{topic_id}/pending-names`
+### `GET /topics/{uuid}/pending-names`
 
 ใช้ได้เฉพาะผู้บริหารหรือผู้แก้หัวข้อ คืน array ของ user object แบบเดียวกับ `data.rows[].user` สำหรับผู้ต้องส่งที่ยังไม่มี submission รวมถึงหัวข้อลับ การดูรายชื่อด้วยบทบาทผู้บริหารไม่ได้ให้สิทธิ์แก้หัวข้อ
 
@@ -879,7 +806,7 @@ Response `200 OK`:
   "status": 200,
   "data": [
     {
-      "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
       "username": "teacher.one",
       "prefix": "นาง",
       "first_name": "สมหญิง",
@@ -901,16 +828,16 @@ Content-Type: `multipart/form-data`
 
 | Field | ชนิด | ความหมาย |
 | --- | --- | --- |
-| `topic_id` | UUID | หัวข้อปลายทาง |
-| `field_id` | UUID | field ชนิด `file` |
+| `topic_uuid` | UUID | หัวข้อปลายทาง |
+| `field_uuid` | UUID | field ชนิด `file` |
 | `file` | file | หนึ่งไฟล์ ขนาด 1 byte ถึง 50 MiB |
 
 ตัวอย่าง:
 
 ```bash
 curl -b cookies.txt \
-  -F "topic_id=0199d6d0-bec9-7aa0-b2d8-96dc6fb40001" \
-  -F "field_id=0199d6d0-bec9-7aa0-b2d8-96dc6fb40004" \
+  -F "topic_uuid=0199d6d0-bec9-7aa0-b2d8-96dc6fb40001" \
+  -F "field_uuid=0199d6d0-bec9-7aa0-b2d8-96dc6fb40004" \
   -F "file=@evidence.pdf" \
   http://localhost:8081/api/uploads
 ```
@@ -921,9 +848,9 @@ Response `200 OK`:
 {
   "status": 200,
   "data": {
-    "file_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50002",
-    "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
-    "field_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40004",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50002",
+    "topic_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+    "field_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40004",
     "original_name": "evidence.pdf",
     "mime_type": "application/pdf",
     "size_bytes": 10240,
@@ -938,7 +865,7 @@ Response `200 OK`:
 
 กรณีผิดพลาด: ไฟล์ใหญ่เกิน/ว่าง, ไม่พบหัวข้อหรือ field, field ไม่ใช่ชนิดไฟล์, หัวข้อปิด หรือไม่มีสิทธิ์
 
-### `DELETE /uploads/{file_id}`
+### `DELETE /uploads/{uuid}`
 
 ลบได้เฉพาะไฟล์ staged ของผู้ใช้เองที่ไม่ได้จองอยู่ในร่าง Response `200 OK` ใช้ success envelope แบบไม่มี `data`; ไฟล์ attached ต้องถอดผ่านการแก้ submission ส่วนไฟล์ที่อยู่ในร่างต้องถอดจากร่างก่อน ทั้งสองกรณีตอบ `409` ถ้าลบผ่าน endpoint นี้
 
@@ -949,7 +876,7 @@ Response `200 OK`:
 }
 ```
 
-### `GET /files/{file_id}`
+### `GET /files/{uuid}`
 
 Query `download=true` บังคับ `Content-Disposition: attachment` ถ้าไม่ส่ง ระบบแสดง PDF, รูป raster และวิดีโอแบบ inline ส่วน SVG และชนิดอื่นดาวน์โหลดเป็นค่าเริ่มต้น
 
@@ -1002,7 +929,7 @@ Response `200 OK`:
 ```
 
 - `pending_topics[]`: `uuid`, `title`, `division`, `academic_year`, `semester`, `due_date`, `is_secret`, `status`
-- `recent_submissions[]`: `uuid`, `topic_id`, `title`, `division`, `academic_year`, `semester`, `due_date`, `status`, `submitted_at`, `updated_at`; สูงสุด 5 รายการ
+- `recent_submissions[]`: `uuid`, `topic_uuid`, `title`, `division`, `academic_year`, `semester`, `due_date`, `status`, `submitted_at`, `updated_at`; สูงสุด 5 รายการ
 - `overview` มีเฉพาะผู้บริหารและหัวหน้าฝ่าย ผู้ใช้อื่นได้ `null`
 - `overview.scope` เป็น `school` สำหรับผู้บริหาร หรือ `division` สำหรับหัวหน้าฝ่าย; `total` รวมเฉพาะฝ่ายที่มีสิทธิ์ และ `divisions` ไม่มีฝ่ายอื่น
 - `overview.school` คืนตัวเลขโรงเรียนเฉพาะผู้บริหาร สำหรับหัวหน้าฝ่ายเป็น `null` ให้ frontend อ่าน `overview.total` และชื่อฝ่ายแทน
@@ -1057,8 +984,8 @@ Response `200 OK`:
         "academic_year": 2569,
         "submissions": [
           {
-            "submission_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50001",
-            "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+            "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50001",
+            "topic_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
             "topic_title": "รายงานประจำเดือน",
             "division": {},
             "semester": 1,
@@ -1071,8 +998,8 @@ Response `200 OK`:
             "updated_at": "2026-11-07T08:00:00Z",
             "files": [
               {
-                "file_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50002",
-                "field_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40004",
+                "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50002",
+                "field_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40004",
                 "original_name": "evidence.pdf",
                 "mime_type": "application/pdf",
                 "size_bytes": 10240,
@@ -1123,9 +1050,9 @@ Response `200 OK`:
   "data": {
     "items": [
       {
-        "submission_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50001",
+        "submission_uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb50001",
         "topic": {
-          "topic_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
+          "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40001",
           "title": "รายงานประจำเดือน",
           "division": {},
           "academic_year": 2569,
@@ -1135,7 +1062,7 @@ Response `200 OK`:
           "is_secret": false
         },
         "submitted_by": {
-          "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+          "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
           "username": "teacher.one",
           "prefix": "นาง",
           "first_name": "สมหญิง",
@@ -1175,7 +1102,7 @@ Response `200 OK`: `data` เป็น array ของผู้ใช้:
   "status": 200,
   "data": [
     {
-      "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
       "username": "teacher.one",
       "prefix": "นาง",
       "first_name": "สมหญิง",
@@ -1221,7 +1148,7 @@ Response `200 OK`: `data` เป็น admin user object
 {
   "status": 200,
   "data": {
-    "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
     "username": "teacher.one",
     "prefix": "นาง",
     "first_name": "สมหญิง",
@@ -1241,7 +1168,7 @@ Response `200 OK`: `data` เป็น admin user object
 
 กรณีผิดพลาด: ข้อมูลไม่ผ่าน validation หรือ username ซ้ำ (`409`)
 
-### `PATCH /admin/users/{user_id}`
+### `PATCH /admin/users/{uuid}`
 
 ส่งอย่างน้อยหนึ่ง property:
 
@@ -1261,23 +1188,18 @@ Response `200 OK` ใช้ envelope เดียวกับการสร้�
 
 หากปิดบัญชีหรือถอน `is_admin` ของแอดมินที่เปิดใช้งานคนสุดท้ายจะได้ `409` การแก้ไขที่สำเร็จบันทึกในประวัติการทำรายการด้วย
 
-### `POST /admin/users/{user_id}/password`
+### `POST /admin/users/{uuid}/password`
 
 Request:
 
 ```json
-{
-  "password": "new-safe-password"
-}
+{"password":"new-safe-password"}
 ```
 
 Response `200 OK`:
 
 ```json
-{
-  "status": 200,
-  "message": "success"
-}
+{"status":200,"message":"success"}
 ```
 
 การตั้งรหัสผ่านใหม่ยกเลิก session เดิมทั้งหมดของผู้ใช้นั้น
@@ -1335,13 +1257,13 @@ Response `200 OK`:
   "status": 200,
   "data": [
     {
-      "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
       "code": "aca",
       "name": "ฝ่ายวิชาการ",
       "short_name": "วิชาการ",
       "sort_order": 1,
       "head_user": {
-        "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
+        "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007",
         "username": "teacher.one",
         "prefix": "นาง",
         "first_name": "สมหญิง",
@@ -1361,9 +1283,7 @@ Response `200 OK`:
 Request:
 
 ```json
-{
-  "user_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30007"
-}
+{"user_uuid":"0199d6d0-bec9-7aa0-b2d8-96dc6fb30007"}
 ```
 
 ผู้ใช้ต้องเปิดใช้งาน ไม่ใช่ผู้บริหาร และยังไม่เป็นหัวหน้าฝ่ายอื่น Response `200 OK` ใช้ success envelope โดย `data` เป็น admin division object ล่าสุด
@@ -1379,7 +1299,7 @@ Response `200 OK` เรียงปีล่าสุดก่อน:
   "status": 200,
   "data": [
     {
-      "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
+      "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40002",
       "year": 2569,
       "is_current": true,
       "current_semester": 1,
@@ -1410,7 +1330,7 @@ Response `200 OK`: `data` เป็น academic year object แบบเดี�
 {
   "status": 200,
   "data": {
-    "academic_year_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40005",
+    "uuid": "0199d6d0-bec9-7aa0-b2d8-96dc6fb40005",
     "year": 2570,
     "is_current": false,
     "current_semester": 1,
@@ -1428,9 +1348,7 @@ Response `200 OK`: `data` เป็น academic year object แบบเดี�
 Body ไม่บังคับ:
 
 ```json
-{
-  "current_semester": 2
-}
+{"current_semester":2}
 ```
 
 ถ้าไม่ส่ง body จะใช้ semester เดิมของปีนั้น ตั้งสำเร็จแล้วปีอื่นจะถูกเปลี่ยนเป็น `is_current: false`
@@ -1451,21 +1369,9 @@ Response `200 OK` ใช้ success envelope โดย `data` เป็น acade
 {
   "status": 200,
   "data": {
-    "users": {
-      "total": 42,
-      "active": 40,
-      "inactive": 2,
-      "active_admins": 2
-    },
-    "topics": {
-      "total": 20,
-      "open": 8,
-      "closed": 12
-    },
-    "storage": {
-      "files": 100,
-      "bytes": 104857600
-    }
+    "users": {"total": 42, "active": 40, "inactive": 2, "active_admins": 2},
+    "topics": {"total": 20, "open": 8, "closed": 12},
+    "storage": {"files": 100, "bytes": 104857600}
   },
   "message": "success"
 }
@@ -1479,13 +1385,13 @@ Response `200 OK` ใช้ success envelope โดย `data` เป็น acade
 | --- | --- |
 | `limit` | จำนวนรายการ 1–100 ค่าเริ่มต้น 50 |
 | `before` | UUID จาก `next_cursor` ของหน้าก่อน |
-| `actor_id` | กรองตามบัญชีผู้ทำรายการ |
-| `target_id` | กรองตามบัญชี ฝ่าย ปีการศึกษา หรือหัวข้อที่ถูกแก้ไข |
+| `actor_uuid` | กรองตามบัญชีผู้ทำรายการ |
+| `target_uuid` | กรองตามบัญชี ฝ่าย ปีการศึกษา หรือหัวข้อที่ถูกแก้ไข |
 | `action` | กรองตามชนิดรายการ เช่น `user.updated` |
 
 คืน `data.items` เรียง UUIDv7 ล่าสุดก่อน และ `data.next_cursor` เป็น UUID สำหรับหน้าถัดไป หรือ `null` เมื่อจบรายการ ตัวกรองทั้งหมดใช้ร่วมกันได้ UUID ผิดรูปแบบหรือ `limit` นอกช่วงจะได้ `400`
 
-แต่ละรายการประกอบด้วย `uuid`, `actor_id`, `actor_name`, `action`, `resource`, `target_id`, `metadata`, `created_at` ชื่อผู้ทำรายการเป็นชื่อ ณ เวลาทำรายการ งาน CLI/ระบบใช้ `actor_id: null` และ `actor_name: "system"` การนำเข้าเป็นชุดใช้ `target_id: null`
+แต่ละรายการประกอบด้วย `uuid`, `actor_uuid`, `actor_name`, `action`, `resource`, `target_uuid`, `metadata`, `created_at` ชื่อผู้ทำรายการเป็นชื่อ ณ เวลาทำรายการ งาน CLI/ระบบใช้ `actor_uuid: null` และ `actor_name: "system"` การนำเข้าเป็นชุดใช้ `target_uuid: null`
 
 | Action | รายการที่บันทึก |
 | --- | --- |
@@ -1494,7 +1400,7 @@ Response `200 OK` ใช้ success envelope โดย `data` เป็น acade
 | `user.password_reset` | ตั้งรหัสผ่านใหม่ โดยไม่บันทึกรหัสผ่านหรือ hash |
 | `user.profile_updated` | ผู้ใช้แก้ชื่อของตน เก็บเฉพาะชื่อ fields ที่แก้ |
 | `user.password_changed` | ผู้ใช้ยืนยันรหัสเดิมแล้วเปลี่ยนรหัสผ่านเอง พร้อมยกเลิกทุก session |
-| `users.imported` | นำเข้าบุคลากรสำเร็จ พร้อมจำนวนและ `user_ids` ของบัญชีที่สร้าง |
+| `users.imported` | นำเข้าบุคลากรสำเร็จ พร้อมจำนวนและ `user_uuids` ของบัญชีที่สร้าง |
 | `division.head_changed` | เปลี่ยนหัวหน้าฝ่าย พร้อม UUID คนเดิมและคนใหม่ |
 | `academic_year.created` | เพิ่มปีการศึกษา |
 | `academic_year.current_changed` | เปลี่ยนปีหรือภาคเรียนปัจจุบัน |
@@ -1504,7 +1410,7 @@ Response `200 OK` ใช้ success envelope โดย `data` เป็น acade
 
 ### ป้องกันแอดมินคนสุดท้าย
 
-`PATCH /admin/users/{user_id}` จะได้ `409` พร้อมข้อความ `Cannot deactivate or remove the role of the last active administrator` หากปิดบัญชีหรือถอน `is_admin` ของแอดมินที่เปิดใช้งานคนสุดท้าย แม้มีคำขอพร้อมกันหลายรายการ บัญชีแอดมินที่ปิดใช้งานแล้วไม่นับเป็นผู้ดูแลที่เหลืออยู่
+`PATCH /admin/users/{uuid}` จะได้ `409` พร้อมข้อความ `Cannot deactivate or remove the role of the last active administrator` หากปิดบัญชีหรือถอน `is_admin` ของแอดมินที่เปิดใช้งานคนสุดท้าย แม้มีคำขอพร้อมกันหลายรายการ บัญชีแอดมินที่ปิดใช้งานแล้วไม่นับเป็นผู้ดูแลที่เหลืออยู่
 
 ### เริ่มใช้งานหลังอัปเดต
 
@@ -1618,15 +1524,15 @@ error response จะไม่มี field `code` หรือ `details`; client
 
 เทียบวันตาม Asia/Bangkok; `pending_count + overdue_count = required_count - submitted_count` ตัวเลข summary ไม่เปลี่ยนตาม `status`, `limit` หรือ `before`
 
-`topics[]` มีเฉพาะหัวข้อที่ยังมีผู้ไม่ส่ง เรียง UUID จากใหม่ไปเก่า แต่ละรายการมี `uuid`, `title`, `due_date` (YYYY-MM-DD), `is_secret`, `required_count`, `submitted_count`, `outstanding_count`, `status` โดย `status=near_due` รวมวันนี้ถึงขอบเขต, `overdue` คือก่อนวันนี้, `pending` คือหลังขอบเขตใกล้ครบกำหนด กรอง `status=all` เพื่อดูทั้งหมด รวมชื่อหัวข้อลับของฝ่ายตนได้ ไม่มีรายชื่อบุคคลใน response นี้ ให้เจาะรายชื่อด้วย `GET /topics/{topic_id}/pending-names` ค่า `next_cursor=null` หมายถึงหน้าสุดท้าย
+`topics[]` มีเฉพาะหัวข้อที่ยังมีผู้ไม่ส่ง เรียง UUID จากใหม่ไปเก่า แต่ละรายการมี `uuid`, `title`, `due_date` (YYYY-MM-DD), `is_secret`, `required_count`, `submitted_count`, `outstanding_count`, `status` โดย `status=near_due` รวมวันนี้ถึงขอบเขต, `overdue` คือก่อนวันนี้, `pending` คือหลังขอบเขตใกล้ครบกำหนด กรอง `status=all` เพื่อดูทั้งหมด รวมชื่อหัวข้อลับของฝ่ายตนได้ ไม่มีรายชื่อบุคคลใน response นี้ ให้เจาะรายชื่อด้วย `GET /topics/{uuid}/pending-names` ค่า `next_cursor=null` หมายถึงหน้าสุดท้าย
 
 ### `GET /divisions/{code}/audit-logs`
 
-รองรับ `limit` (default 20, 1–100), `before` (UUID), `topic_id` (UUID), `action` (`topic.created`, `topic.updated`, `topic.closed`, `topic.reopened`, `topic.deleted`)
+รองรับ `limit` (default 20, 1–100), `before` (UUID), `topic_uuid` (UUID), `action` (`topic.created`, `topic.updated`, `topic.closed`, `topic.reopened`, `topic.deleted`)
 
 `data` มี `items[]` และ `next_cursor` โดยแต่ละ item ใช้ AuditLog รูปแบบเดียวกับหัวข้อ 11 แต่จำกัดเฉพาะ resource `topic` ของฝ่ายนั้น ไม่มีประวัติผู้ใช้ รหัสผ่าน การตั้งหัวหน้าฝ่าย หรือปีการศึกษา การส่ง UUID หัวข้อต่างฝ่ายไม่เปิดเผยข้อมูล
 
-event มีผู้กระทำและเวลา; `topic.updated` ระบุชื่อ properties ใน `metadata.changed_fields` โดยไม่เก็บชื่อหัวข้อ ข้อความคำตอบ หรือป้ายช่องฟอร์ม `metadata.division_id` ที่บันทึกใหม่ทำให้ยังอ่านประวัติได้หลังลบหัวข้อ ประวัติเก่าที่ไม่มีรหัสฝ่ายจะแสดงเฉพาะเมื่อหัวข้อยังอยู่และยืนยันฝ่ายได้
+event มีผู้กระทำและเวลา; `topic.updated` ระบุชื่อ properties ใน `metadata.changed_fields` โดยไม่เก็บชื่อหัวข้อ ข้อความคำตอบ หรือป้ายช่องฟอร์ม `metadata.division_uuid` ที่บันทึกใหม่ทำให้ยังอ่านประวัติได้หลังลบหัวข้อ ประวัติเก่าที่ไม่มีรหัสฝ่ายจะแสดงเฉพาะเมื่อหัวข้อยังอยู่และยืนยันฝ่ายได้
 
 ข้อผิดพลาด: ไม่ login `401`, ไม่มีสิทธิ์ฝ่าย `403`, ไม่พบฝ่าย/ปี `404`, ไม่มีปีปัจจุบัน `409`, query ไม่ถูกต้อง `400` ฟีเจอร์นี้ใช้ schema เดิมรวมตาราง `audit_logs` โดยไม่ต้องเพิ่ม migration
 
@@ -1637,64 +1543,41 @@ event มีผู้กระทำและเวลา; `topic.updated` ร�
 ### `PATCH /me`
 
 ```json
-{
-  "prefix": "นาง",
-  "first_name": "สมหญิง",
-  "last_name": "ใจดี"
-}
+{"prefix":"นาง","first_name":"สมหญิง","last_name":"ใจดี"}
 ```
 
-ส่งอย่างน้อยหนึ่ง field; จำกัดคำนำหน้า 30 ตัวอักษร ชื่อ/นามสกุล 120 ตัวอักษร ตัดช่องว่างหัวท้าย ชื่อห้ามว่าง ส่วนคำนำหน้าและนามสกุลล้างด้วย `""` ได้ Property อื่น เช่น `is_admin`, `is_exec`, `username`, `user_id` ถูกปฏิเสธด้วย `400` ขนาด body ไม่เกิน 4096 bytes
+ส่งอย่างน้อยหนึ่ง field; จำกัดคำนำหน้า 30 ตัวอักษร ชื่อ/นามสกุล 120 ตัวอักษร ตัดช่องว่างหัวท้าย ชื่อห้ามว่าง ส่วนคำนำหน้าและนามสกุลล้างด้วย `""` ได้ Property อื่น เช่น `is_admin`, `is_exec`, `username`, `user_uuid` ถูกปฏิเสธด้วย `400` ขนาด body ไม่เกิน 4096 bytes
 
 ตอบ `200` โดย `data` เป็น profile รูปแบบเดียวกับ `GET /me` บันทึก audit เฉพาะชื่อ fields ที่เปลี่ยน ไม่เก็บค่าชื่อใหม่
 
 ### `POST /me/password`
 
 ```json
-{
-  "current_password": "old-password",
-  "new_password": "new-password"
-}
+{"current_password":"old-password","new_password":"new-password"}
 ```
 
 รหัสใหม่ต้องต่างจากรหัสเดิม ไม่เป็นช่องว่างล้วน และมีความยาว 8–72 UTF-8 bytes รหัสเดิมผิดตอบ `400` โดยไม่ออกจากระบบ เมื่อสำเร็จตอบ `200` แบบไม่มี data ลบทุก session รวมอุปกรณ์ปัจจุบัน และล้าง cookie ให้ frontend ไปหน้า login การเปลี่ยน hash การลบ session และ audit อยู่ใน transaction เดียวกัน ไม่บันทึกรหัสผ่านลง audit
 
-### ร่างส่วนตัว `GET/PUT/DELETE /topics/{topic_id}/my-draft`
+### ร่างส่วนตัว `GET/PUT/DELETE /topics/{uuid}/my-draft`
 
 อ่านร่างด้วย GET:
 
 ```json
-{
-  "status": 200,
-  "data": {
-    "draft": {
-      "draft_id": "01900000-0000-7000-8000-000000000001",
-      "values": {},
-      "revision": 1,
-      "updated_at": "2026-12-10T06:00:00Z"
-    }
-  },
-  "message": "success"
-}
+{"status":200,"data":{"draft":{"uuid":"01900000-0000-7000-8000-000000000001","values":{},"revision":1,"updated_at":"2026-12-10T06:00:00Z"}},"message":"success"}
 ```
 
 ถ้าไม่มีร่าง `data.draft` เป็น `null` ส่งร่างด้วย PUT:
 
 ```json
-{
-  "revision": 0,
-  "values": {
-    "<field_id>": "คำตอบบางส่วน"
-  }
-}
+{"revision":0,"values":{"<field_uuid>":"คำตอบบางส่วน"}}
 ```
 
 - ใช้ `revision: 0` ตอนสร้างครั้งแรก ต่อไปส่ง revision ล่าสุดจาก GET/PUT; เมื่อบันทึกสำเร็จเลขจะเพิ่ม 1 ถ้าไม่ตรงตอบ `409` ให้โหลดและตรวจร่างล่าสุดก่อนบันทึกใหม่
 - PUT แทนที่ values ของร่างทั้งชุด บันทึก field ที่ required ไม่ครบได้ แต่ค่าที่กรอกต้องถูกชนิดและอยู่ในแบบฟอร์มปัจจุบัน ขนาด request ไม่เกิน 1 MiB
-- แนบไฟล์ด้วย upload UUID รูปแบบเดียวกับ submission ไฟล์ต้องเป็นของตนและตรงหัวข้อ/ช่อง ไฟล์ staged ที่อยู่ในร่างจะไม่ถูกล้างด้วย TTL และเจ้าของเปิดผ่าน `/files/{file_id}` ได้ ผู้อื่นรวมผู้จัดการหัวข้อเปิดไฟล์ร่างไม่ได้
-- การลบไฟล์ผ่าน `/uploads/{file_id}` ขณะอยู่ในร่างตอบ `409` ต้องเอา UUID ออกจากร่างหรือทิ้งร่างก่อน
+- แนบไฟล์ด้วย upload UUID รูปแบบเดียวกับ submission ไฟล์ต้องเป็นของตนและตรงหัวข้อ/ช่อง ไฟล์ staged ที่อยู่ในร่างจะไม่ถูกล้างด้วย TTL และเจ้าของเปิดผ่าน `/files/{uuid}` ได้ ผู้อื่นรวมผู้จัดการหัวข้อเปิดไฟล์ร่างไม่ได้
+- การลบไฟล์ผ่าน `/uploads/{uuid}` ขณะอยู่ในร่างตอบ `409` ต้องเอา UUID ออกจากร่างหรือทิ้งร่างก่อน
 - ร่างแยกตารางจากคำตอบจริง จึงไม่แสดงในตารางคำตอบของผู้อื่น การค้นหาคำตอบ แฟ้มสะสมงาน หรือยอดส่งงาน
-- ส่งจริงด้วย `PUT /topics/{topic_id}/my-submission` พร้อม values ครบชุดตาม validation เดิม ไม่ได้ส่งอัตโนมัติเมื่อบันทึกร่าง ส่งสำเร็จล้างร่างและปลดการจองไฟล์ใน transaction เดียวกัน ถ้าส่งไม่ผ่านยังเก็บร่างไว้
+- ส่งจริงด้วย `PUT /topics/{uuid}/my-submission` พร้อม values ครบชุดตาม validation เดิม ไม่ได้ส่งอัตโนมัติเมื่อบันทึกร่าง ส่งสำเร็จล้างร่างและปลดการจองไฟล์ใน transaction เดียวกัน ถ้าส่งไม่ผ่านยังเก็บร่างไว้
 - DELETE ใช้ทิ้งร่างโดยไม่ลบ submission และปล่อยไฟล์ staged กลับสู่นโยบาย TTL ปกติ ทำซ้ำได้ หัวข้อปิดแล้วอ่าน/ทิ้งร่างได้ แต่บันทึกร่างเพิ่มหรือส่งงานไม่ได้
 - ต้องมี assignment จึงอ่าน/เขียน/ลบร่างได้ เมื่อถอด assignment ร่างและการจองไฟล์จะถูกลบตาม foreign key ไม่มีสิทธิ์เข้าถึงร่างของคนอื่นแม้มีบทบาทจัดการหัวข้อ
 
@@ -1703,21 +1586,7 @@ event มีผู้กระทำและเวลา; `topic.updated` ร�
 Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จากหน้าก่อน, `unread_only=true|false` คืน `data` ดังนี้:
 
 ```json
-{
-  "items": [
-    {
-      "notification_id": "01900000-0000-7000-8000-000000000002",
-      "topic_id": "01900000-0000-7000-8000-000000000003",
-      "title": "รายงานประจำเดือน",
-      "kind": "due_soon",
-      "due_date": "2026-12-17",
-      "read_at": null,
-      "created_at": "2026-12-10T06:00:00Z"
-    }
-  ],
-  "unread_count": 1,
-  "next_cursor": null
-}
+{"items":[{"uuid":"01900000-0000-7000-8000-000000000002","topic_uuid":"01900000-0000-7000-8000-000000000003","title":"รายงานประจำเดือน","kind":"due_soon","due_date":"2026-12-17","read_at":null,"created_at":"2026-12-10T06:00:00Z"}],"unread_count":1,"next_cursor":null}
 ```
 
 ชนิดแจ้งเตือน: `assigned` งานที่ได้รับมอบหมาย, `deadline_changed` กำหนดส่งเปลี่ยน, `due_soon` งานที่ยังไม่ส่งและถึงกำหนดวันนี้ถึงอีก 7 วันรวมวันปลายทาง, `overdue` งานที่ยังไม่ส่งและเลยกำหนด ใช้วันตาม Asia/Bangkok
@@ -1726,7 +1595,7 @@ Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จา
 
 รายการเรียง UUID จากใหม่ไปเก่าและแบ่งหน้าด้วย cursor `unread_count` นับทั้งหมดตามสิทธิ์ ไม่ใช่จำนวนในหน้านั้น ส่งงานแล้วหรือเปลี่ยนวันส่งจะไม่แสดง reminder เก่าที่ไม่เกี่ยวข้อง เมื่อถอด assignment จะไม่เห็นแจ้งเตือนหัวข้อนั้น
 
-ทำเครื่องหมายอ่านแล้วด้วย `POST /me/notifications/{notification_id}/read` ไม่มี body ตอบ `200` แบบไม่มี data ทำซ้ำได้ การส่ง UUID ของผู้อื่นหรือ UUID ที่ไม่มีตอบ `404`
+ทำเครื่องหมายอ่านแล้วด้วย `POST /me/notifications/{uuid}/read` ไม่มี body ตอบ `200` แบบไม่มี data ทำซ้ำได้ การส่ง UUID ของผู้อื่นหรือ UUID ที่ไม่มีตอบ `404`
 
 ### หน้าแรกและประวัติ
 
@@ -1738,23 +1607,21 @@ Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จา
 
 สำหรับฐานข้อมูลเดิมที่มีตารางแล้ว ให้รัน `go run ./cmd/migrate -link-fields-only` ก่อนใช้งานช่อง `link` เพื่อขยาย CHECK ของ `topic_fields.type` คำสั่งนี้รันซ้ำได้และไม่แก้คำตอบหรือรายชื่อผู้ต้องส่ง ฐานข้อมูลว่างใช้ migration ปกติซึ่งรวมการเปลี่ยนแปลงนี้แล้ว
 
-ถ้า API เชื่อมด้วย role แยก เช่น `sdms_app` ต้องตั้งสิทธิ์ของ role นั้นหลังเพิ่มตารางด้วย `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` โดยใช้ migration connection ที่เป็นเจ้าของตาราง/มีสิทธิ์ GRANT หรือส่ง `-runtime-role sdms_app` พร้อมคำสั่ง migration ปกติ ระบบให้ CRUD เฉพาะตารางที่ API ใช้ และ SELECT/INSERT บน `audit_logs`; ไม่เปิดสิทธิ์ให้ PUBLIC/anon/authenticated การอ่านตารางเดิมได้หรือ login สำเร็จไม่ได้ยืนยันว่ามีสิทธิ์บนตารางใหม่ครบ
-
 ## Flow แนะนำสำหรับ frontend
 
 ### ร่าง → ส่งงานจริง
 
-1. โหลด `GET /topics/{topic_id}/my-submission` เพื่ออ่านฟอร์มและคำตอบจริง และ `GET /topics/{topic_id}/my-draft` เพื่อกู้ร่างส่วนตัว
+1. โหลด `GET /topics/{uuid}/my-submission` เพื่ออ่านฟอร์มและคำตอบจริง และ `GET /topics/{uuid}/my-draft` เพื่อกู้ร่างส่วนตัว
 2. ถ้าไม่มีร่าง เริ่มด้วย `revision: 0`; ถ้ามีร่าง ใช้ `draft.values` และ `draft.revision` ล่าสุด
-3. อัปโหลดไฟล์ด้วย `POST /uploads` แล้วใส่ UUID ใน values ของช่องไฟล์ จากนั้น `PUT /topics/{topic_id}/my-draft` พร้อม values ของร่างทั้งชุด
+3. อัปโหลดไฟล์ด้วย `POST /uploads` แล้วใส่ UUID ใน values ของช่องไฟล์ จากนั้น `PUT /topics/{uuid}/my-draft` พร้อม values ของร่างทั้งชุด
 4. เก็บ revision ใหม่จาก response ทุกครั้ง และรอ autosave ครั้งก่อนจบก่อนส่งครั้งถัดไป หากได้ `409` ให้โหลดร่างล่าสุดและให้ผู้ใช้ตรวจความต่างก่อนบันทึกใหม่
-5. เมื่อผู้ใช้กดส่งจริง เรียก `PUT /topics/{topic_id}/my-submission` พร้อม values ครบชุด หาก validation ไม่ผ่าน ร่างเดิมยังอยู่
+5. เมื่อผู้ใช้กดส่งจริง เรียก `PUT /topics/{uuid}/my-submission` พร้อม values ครบชุด หาก validation ไม่ผ่าน ร่างเดิมยังอยู่
 6. ส่งสำเร็จแล้ว refresh สถานะงาน หน้าแรก และ inbox ร่างถูกล้างอัตโนมัติ ไฟล์ในคำตอบเปลี่ยนเป็น attached
 
 ### Inbox และรหัสผ่าน
 
 - เรียก `GET /me/notifications?limit=20` เมื่อเปิดแอปหรือ polling ตามต้องการ ใช้ `unread_count` แสดง badge และส่ง `before=next_cursor` เมื่อโหลดหน้าต่อไป
-- เมื่อเปิดอ่านรายการ เรียก `POST /me/notifications/{notification_id}/read` แล้ว refresh badge การอ่านไม่ต้องส่ง user UUID
+- เมื่อเปิดอ่านรายการ เรียก `POST /me/notifications/{uuid}/read` แล้ว refresh badge การอ่านไม่ต้องส่ง user UUID
 - หลัง `POST /me/password` สำเร็จ ให้ล้างข้อมูลผู้ใช้ใน state ของ frontend และกลับหน้า login เพราะทุก session ถูกยกเลิกแล้ว
 - เมื่อ request ใดได้ `401` ให้กลับไป login; `409` ของร่างต้องโหลด revision ใหม่ ส่วน `409` ของการส่งงานให้ตรวจว่าหัวข้อปิดแล้วหรือไม่
 
@@ -1762,23 +1629,23 @@ Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จา
 
 1. โหลด `GET /divisions` และ `GET /users`
 2. ใช้เฉพาะผู้ใช้จาก `GET /users` ที่มี `is_topic_assignee_eligible: true` เป็นตัวเลือก รวมทั้งหัวหน้าฝ่ายและผู้บริหารที่ไม่ใช่แอดมิน
-3. ส่ง UUID ที่เลือกทั้งหมดใน `assignee_ids` ตอน `POST /topics`
-4. หน้าแก้ไขโหลด `GET /topics/{topic_id}` และตั้งค่าตัวเลือกจาก `data.topic.assignee_ids`
-5. ตอนบันทึก `PATCH /topics/{topic_id}` ให้ส่งรายชื่อฉบับเต็ม
+3. ส่ง UUID ที่เลือกทั้งหมดใน `assignee_uuids` ตอน `POST /topics`
+4. หน้าแก้ไขโหลด `GET /topics/{uuid}` และตั้งค่าตัวเลือกจาก `data.topic.assignee_uuids`
+5. ตอนบันทึก `PATCH /topics/{uuid}` ให้ส่งรายชื่อฉบับเต็ม
 6. หากได้ `409` ตอนแก้รายชื่อ ให้โหลดข้อมูลใหม่และไม่อนุญาตให้ถอดผู้ที่ส่งแล้ว
 
 ### ส่งคำตอบที่มีไฟล์
 
-1. โหลด `GET /topics/{topic_id}/my-submission`
+1. โหลด `GET /topics/{uuid}/my-submission`
 2. อัปโหลดแต่ละไฟล์ด้วย `POST /uploads`
-3. นำ `data.file_id` จาก upload response ใส่ใน array ของ field ชนิด `file`
-4. ส่ง `PUT /topics/{topic_id}/my-submission`
+3. นำ `data.uuid` จาก upload response ใส่ใน array ของ field ชนิด `file`
+4. ส่ง `PUT /topics/{uuid}/my-submission`
 5. เมื่อแก้ submission ให้ส่ง UUID ของไฟล์ที่ต้องการคงไว้ทั้งหมด
 
 ### ส่งคำตอบที่เป็นลิงก์
 
-1. เมื่อ `field.type === "link"` ให้แสดงช่อง URL และส่ง string ใน `values[field.field_id]` โดยข้ามขั้นตอนอัปโหลด
-2. บันทึกด้วย `PUT /topics/{topic_id}/my-draft` หรือส่งด้วย `PUT /topics/{topic_id}/my-submission` ตามเดิม
+1. เมื่อ `field.type === "link"` ให้แสดงช่อง URL และส่ง string ใน `values[field.uuid]` โดยข้ามขั้นตอนอัปโหลด
+2. บันทึกด้วย `PUT /topics/{uuid}/my-draft` หรือส่งด้วย `PUT /topics/{uuid}/my-submission` ตามเดิม
 3. หน้าอ่านคำตอบและตารางแสดง URL จาก `values` เป็นลิงก์เปิดแหล่งต้นทาง เช่น `<a target="_blank" rel="noopener noreferrer">` โดยใช้ text content และตรวจ HTTP/HTTPS ก่อนสร้างลิงก์
 4. แจ้งผู้ส่งให้แชร์ไฟล์แก่ผู้ตรวจงานที่ต้นทาง ระบบไม่เปลี่ยนสิทธิ์ Google Drive และไม่ทำสำเนาไฟล์
 
@@ -1824,6 +1691,6 @@ await requestJSON("/uploads/0199d6d0-bec9-7aa0-b2d8-96dc6fb50002", {
 
 การอ่าน array ใช้ `body.data` เช่น `/users`, `/years`, `/divisions` และ `/me/pending`; การอ่านรายละเอียดหัวข้อใช้ `body.data.topic` และตารางคำตอบใช้ `body.data.rows`
 
-helper นี้ใช้กับ JSON endpoints ส่วน `/files/{file_id}`, `/me/files.zip`, `/executive/reports/export`, `/divisions/{code}/reports/export` และ import templates ให้อ่าน success response เป็นไฟล์ตาม Content-Type; ถ้า request ไม่สำเร็จให้อ่าน JSON error เพื่อแสดง `message`
+helper นี้ใช้กับ JSON endpoints ส่วน `/files/{uuid}`, `/me/files.zip`, `/executive/reports/export`, `/divisions/{code}/reports/export` และ import templates ให้อ่าน success response เป็นไฟล์ตาม Content-Type; ถ้า request ไม่สำเร็จให้อ่าน JSON error เพื่อแสดง `message`
 
 สำหรับ upload ให้ส่ง `FormData` โดยไม่กำหนด `Content-Type` เอง เพื่อให้ browser สร้าง multipart boundary ให้ถูกต้อง

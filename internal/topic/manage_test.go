@@ -12,9 +12,9 @@ import (
 func TestValidateUpdateInputAcceptsPartialMetadataAndFullForm(t *testing.T) {
 	title := " หัวข้อฉบับแก้ไข "
 	dueDate := " 2026-11-30 "
-	fieldID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb50001")
+	fieldUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb50001")
 	fields := []UpdateFieldInput{
-		{ID: fieldID, Type: " TEXT ", Label: " ชื่อกิจกรรม "},
+		{UUID: fieldUUID, Type: " TEXT ", Label: " ชื่อกิจกรรม "},
 		{Type: model.FieldChoice, Label: "ระดับชั้น", Options: []string{" ม.1 ", "ม.2"}},
 	}
 	input := normalizeUpdateInput(UpdateInput{Title: &title, DueDate: &dueDate, Fields: &fields})
@@ -36,14 +36,14 @@ func TestValidateUpdateInputAcceptsPartialMetadataAndFullForm(t *testing.T) {
 
 func TestValidateUpdateInputAcceptsAssigneeOnlyPatch(t *testing.T) {
 	assignees := []uuid.UUID{uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb50003")}
-	if _, err := validateUpdateInput(UpdateInput{AssigneeIDs: &assignees}); err != nil {
+	if _, err := validateUpdateInput(UpdateInput{AssigneeUUIDs: &assignees}); err != nil {
 		t.Fatalf("validateUpdateInput() error = %v", err)
 	}
 }
 
 func TestValidateUpdateInputReportsExactFieldPath(t *testing.T) {
 	title := "หัวข้อฉบับแก้ไข"
-	validFieldID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb50002")
+	validFieldUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb50002")
 	tests := []struct {
 		name      string
 		input     UpdateInput
@@ -53,14 +53,14 @@ func TestValidateUpdateInputReportsExactFieldPath(t *testing.T) {
 		{name: "empty title", input: UpdateInput{Title: stringPointer(" ")}, wantField: "title"},
 		{name: "invalid date", input: UpdateInput{DueDate: stringPointer("2026-02-30")}, wantField: "due_date"},
 		{name: "empty fields", input: UpdateInput{Fields: updateFieldsPointer([]UpdateFieldInput{})}, wantField: "fields"},
-		{name: "empty assignees", input: UpdateInput{AssigneeIDs: assigneeIDsPointer([]uuid.UUID{})}, wantField: "assignee_ids"},
+		{name: "empty assignees", input: UpdateInput{AssigneeUUIDs: assigneeUUIDsPointer([]uuid.UUID{})}, wantField: "assignee_uuids"},
 		{
 			name: "duplicate field UUID",
 			input: UpdateInput{Fields: updateFieldsPointer([]UpdateFieldInput{
-				{ID: validFieldID, Position: 1, Type: model.FieldText, Label: "หนึ่ง"},
-				{ID: validFieldID, Position: 2, Type: model.FieldText, Label: "สอง"},
+				{UUID: validFieldUUID, Position: 1, Type: model.FieldText, Label: "หนึ่ง"},
+				{UUID: validFieldUUID, Position: 2, Type: model.FieldText, Label: "สอง"},
 			})},
-			wantField: "fields[1].field_id",
+			wantField: "fields[1].uuid",
 		},
 		{
 			name: "choice has one option",

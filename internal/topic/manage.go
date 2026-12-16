@@ -28,7 +28,7 @@ var (
 
 // UpdateFieldInput ใช้ UUID แยกช่องเดิมออกจากช่องใหม่: UUID ว่างหมายถึงเพิ่มช่องใหม่.
 type UpdateFieldInput struct {
-	ID       uuid.UUID `gorm:"column:uuid"`
+	UUID     uuid.UUID
 	Position int16
 	Type     string
 	Label    string
@@ -39,26 +39,26 @@ type UpdateFieldInput struct {
 // UpdateInput ใช้ pointer เพื่อแยก field ที่ไม่ได้ส่งออกจากค่าศูนย์ที่ผู้ใช้ตั้งใจส่ง.
 // หากส่ง Fields หรือ AssigneeUUIDs มา รายการนั้นถือเป็นแบบฟอร์มหรือรายชื่อผู้ต้องส่งฉบับเต็มหลังแก้ไข.
 type UpdateInput struct {
-	Title       *string
-	DueDate     *string
-	IsSecret    *bool
-	Fields      *[]UpdateFieldInput
-	AssigneeIDs *[]uuid.UUID `gorm:"column:assignee_uuids"`
+	Title         *string
+	DueDate       *string
+	IsSecret      *bool
+	Fields        *[]UpdateFieldInput
+	AssigneeUUIDs *[]uuid.UUID
 }
 
 // Get โหลดหัวข้อพร้อม relation ที่จำเป็นทั้งสำหรับตรวจสิทธิ์และสร้าง response.
-func (s *Service) Get(ctx context.Context, topicID uuid.UUID) (model.Topic, error) {
-	if topicID == uuid.Nil {
-		return model.Topic{}, validationError("topic_id", "topic UUID is required")
+func (s *Service) Get(ctx context.Context, topicUUID uuid.UUID) (model.Topic, error) {
+	if topicUUID == uuid.Nil {
+		return model.Topic{}, validationError("topic_uuid", "topic UUID is required")
 	}
-	return loadTopic(s.db.WithContext(ctx), topicID)
+	return loadTopic(s.db.WithContext(ctx), topicUUID)
 }
 
 // Update แก้ข้อมูลหัวข้อและ synchronize ช่องฟอร์มทั้งหมดใน transaction เดียว.
 // ช่องที่หายจาก request จะถูกลบจริงเมื่อยังไม่มีคำตอบ หรือซ่อนเมื่อเคยมีคำตอบแล้ว.
-func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInput) (model.Topic, error) {
-	if topicID == uuid.Nil {
-		return model.Topic{}, validationError("topic_id", "topic UUID is required")
+func (s *Service) Update(ctx context.Context, topicUUID uuid.UUID, input UpdateInput) (model.Topic, error) {
+	if topicUUID == uuid.Nil {
+		return model.Topic{}, validationError("topic_uuid", "topic UUID is required")
 	}
 	input = normalizeUpdateInput(input)
 	dueDate, err := validateUpdateInput(input)
@@ -72,7 +72,7 @@ func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInp
 
 	var result model.Topic
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		current, err := lockTopic(tx, topicID)
+		current, err := lockTopic(tx, topicUUID)
 		if err != nil {
 			return err
 		}
@@ -88,22 +88,22 @@ func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInp
 			updates["is_secret"] = *input.IsSecret
 		}
 		if input.Fields != nil {
-			if err := synchronizeTopicFields(tx, topicID, *input.Fields); err != nil {
+			if err := synchronizeTopicFields(tx, topicUUID, *input.Fields); err != nil {
 				return err
 			}
 		}
-		if input.AssigneeIDs != nil {
-			if err := synchronizeTopicAssignees(tx, current, *input.AssigneeIDs); err != nil {
+		if input.AssigneeUUIDs != nil {
+			if err := synchronizeTopicAssignees(tx, current, *input.AssigneeUUIDs); err != nil {
 				return err
 			}
 		}
 
 		if err := tx.Model(&model.Topic{}).
-			Where("uuid = ?", topicID).
+			Where("uuid = ?", topicUUID).
 			Updates(updates).Error; err != nil {
 			return fmt.Errorf("update topic: %w", err)
 		}
-		loaded, err := loadTopic(tx, topicID)
+		loaded, err := loadTopic(tx, topicUUID)
 		if err != nil {
 			return err
 		}
@@ -123,10 +123,10 @@ func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInp
 		if input.Fields != nil {
 			changedFields = append(changedFields, "fields")
 		}
-		if input.AssigneeIDs != nil {
-			changedFields = append(changedFields, "assignee_ids")
+		if input.AssigneeUUIDs != nil {
+			changedFields = append(changedFields, "assignee_uuids")
 		}
-		if err := audit.Record(tx, "topic.updated", "topic", topicID, map[string]any{"division_uuid": current.DivisionID, "changed_fields": changedFields}); err != nil {
+		if err := audit.Record(tx, "topic.updated", "topic", topicUUID, map[string]any{"division_uuid": current.DivisionUUID, "changed_fields": changedFields}); err != nil {
 			return err
 		}
 		if current.DueDate.Format(dateLayout) != loaded.DueDate.Format(dateLayout) {
@@ -141,20 +141,20 @@ func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInp
 }
 
 // SetOpen ปิดหรือเปิดรับหัวข้อแบบ idempotent และเก็บเวลาปิดล่าสุดไว้แม้เปิดรับใหม่.
-func (s *Service) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (model.Topic, error) {
-	if topicID == uuid.Nil {
-		return model.Topic{}, validationError("topic_id", "topic UUID is required")
+func (s *Service) SetOpen(ctx context.Context, topicUUID uuid.UUID, open bool) (model.Topic, error) {
+	if topicUUID == uuid.Nil {
+		return model.Topic{}, validationError("topic_uuid", "topic UUID is required")
 	}
 
 	var result model.Topic
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		current, err := lockTopic(tx, topicID)
+		current, err := lockTopic(tx, topicUUID)
 		if err != nil {
 			return err
 		}
 		// ถ้าสถานะตรงอยู่แล้วให้คืนข้อมูลเดิมโดยไม่ขยับ updated_at หรือ closed_at.
 		if current.IsOpen == open {
-			loaded, err := loadTopic(tx, topicID)
+			loaded, err := loadTopic(tx, topicUUID)
 			if err != nil {
 				return err
 			}
@@ -167,11 +167,11 @@ func (s *Service) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (mo
 			updates["closed_at"] = now
 		}
 		if err := tx.Model(&model.Topic{}).
-			Where("uuid = ?", topicID).
+			Where("uuid = ?", topicUUID).
 			Updates(updates).Error; err != nil {
 			return fmt.Errorf("change topic open state: %w", err)
 		}
-		loaded, err := loadTopic(tx, topicID)
+		loaded, err := loadTopic(tx, topicUUID)
 		if err != nil {
 			return err
 		}
@@ -180,7 +180,7 @@ func (s *Service) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (mo
 		if open {
 			action = "topic.reopened"
 		}
-		return audit.Record(tx, action, "topic", topicID, map[string]any{"division_uuid": loaded.DivisionID})
+		return audit.Record(tx, action, "topic", topicUUID, map[string]any{"division_uuid": loaded.DivisionUUID})
 	})
 	if err != nil {
 		return model.Topic{}, err
@@ -189,16 +189,16 @@ func (s *Service) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (mo
 }
 
 // Delete ลบหัวข้อได้เฉพาะตอนที่ยังไม่มีคำตอบ เพื่อไม่ทำข้อมูลการส่งสูญหาย.
-func (s *Service) Delete(ctx context.Context, topicID uuid.UUID) error {
-	if topicID == uuid.Nil {
-		return validationError("topic_id", "topic UUID is required")
+func (s *Service) Delete(ctx context.Context, topicUUID uuid.UUID) error {
+	if topicUUID == uuid.Nil {
+		return validationError("topic_uuid", "topic UUID is required")
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		topic, err := lockTopic(tx, topicID)
+		topic, err := lockTopic(tx, topicUUID)
 		if err != nil {
 			return err
 		}
-		hasSubmissions, err := topicHasSubmissions(tx, topicID)
+		hasSubmissions, err := topicHasSubmissions(tx, topicUUID)
 		if err != nil {
 			return err
 		}
@@ -208,7 +208,7 @@ func (s *Service) Delete(ctx context.Context, topicID uuid.UUID) error {
 		if err := tx.Delete(&topic).Error; err != nil {
 			return fmt.Errorf("delete topic: %w", err)
 		}
-		return audit.Record(tx, "topic.deleted", "topic", topicID, map[string]any{"division_uuid": topic.DivisionID})
+		return audit.Record(tx, "topic.deleted", "topic", topicUUID, map[string]any{"division_uuid": topic.DivisionUUID})
 	})
 }
 
@@ -245,7 +245,7 @@ func normalizeUpdateInput(input UpdateInput) UpdateInput {
 }
 
 func validateUpdateInput(input UpdateInput) (*time.Time, error) {
-	if input.Title == nil && input.DueDate == nil && input.IsSecret == nil && input.Fields == nil && input.AssigneeIDs == nil {
+	if input.Title == nil && input.DueDate == nil && input.IsSecret == nil && input.Fields == nil && input.AssigneeUUIDs == nil {
 		return nil, validationError("body", "at least one property is required")
 	}
 	if input.Title != nil {
@@ -267,13 +267,13 @@ func validateUpdateInput(input UpdateInput) (*time.Time, error) {
 	}
 	if input.Fields != nil {
 		fields := make([]FieldInput, 0, len(*input.Fields))
-		seenIDs := make(map[uuid.UUID]struct{}, len(*input.Fields))
+		seenUUIDs := make(map[uuid.UUID]struct{}, len(*input.Fields))
 		for index, field := range *input.Fields {
-			if field.ID != uuid.Nil {
-				if _, duplicate := seenIDs[field.ID]; duplicate {
-					return nil, validationError(fmt.Sprintf("fields[%d].field_id", index), "field UUID must not be duplicated")
+			if field.UUID != uuid.Nil {
+				if _, duplicate := seenUUIDs[field.UUID]; duplicate {
+					return nil, validationError(fmt.Sprintf("fields[%d].uuid", index), "field UUID must not be duplicated")
 				}
-				seenIDs[field.ID] = struct{}{}
+				seenUUIDs[field.UUID] = struct{}{}
 			}
 			fields = append(fields, FieldInput{
 				Position: field.Position,
@@ -286,7 +286,7 @@ func validateUpdateInput(input UpdateInput) (*time.Time, error) {
 			return nil, err
 		}
 	}
-	if err := validateAssigneeIDs(input.AssigneeIDs); err != nil {
+	if err := validateAssigneeUUIDs(input.AssigneeUUIDs); err != nil {
 		return nil, err
 	}
 	return dueDate, nil
@@ -295,7 +295,7 @@ func validateUpdateInput(input UpdateInput) (*time.Time, error) {
 func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.UUID) error {
 	current := make([]model.TopicAssignee, 0)
 	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("topic_uuid = ?", topic.ID).
+		Where("topic_uuid = ?", topic.UUID).
 		Order("user_uuid").
 		Find(&current).Error; err != nil {
 		return fmt.Errorf("lock topic assignees: %w", err)
@@ -303,69 +303,69 @@ func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.
 
 	currentByUser := make(map[uuid.UUID]model.TopicAssignee, len(current))
 	for _, assignee := range current {
-		currentByUser[assignee.UserID] = assignee
+		currentByUser[assignee.UserUUID] = assignee
 	}
 	desired := make(map[uuid.UUID]struct{}, len(requested))
-	newUserIDs := make([]uuid.UUID, 0, len(requested))
-	for _, userID := range requested {
-		desired[userID] = struct{}{}
-		if _, exists := currentByUser[userID]; !exists {
-			newUserIDs = append(newUserIDs, userID)
+	newUserUUIDs := make([]uuid.UUID, 0, len(requested))
+	for _, userUUID := range requested {
+		desired[userUUID] = struct{}{}
+		if _, exists := currentByUser[userUUID]; !exists {
+			newUserUUIDs = append(newUserUUIDs, userUUID)
 		}
 	}
 
-	if len(newUserIDs) > 0 {
-		eligibleIDs, err := listEligibleTopicAssigneeIDs(db, &newUserIDs)
+	if len(newUserUUIDs) > 0 {
+		eligibleUUIDs, err := listEligibleTopicAssigneeUUIDs(db, &newUserUUIDs)
 		if err != nil {
 			return err
 		}
-		eligible := make(map[uuid.UUID]struct{}, len(eligibleIDs))
-		for _, userID := range eligibleIDs {
-			eligible[userID] = struct{}{}
+		eligible := make(map[uuid.UUID]struct{}, len(eligibleUUIDs))
+		for _, userUUID := range eligibleUUIDs {
+			eligible[userUUID] = struct{}{}
 		}
-		for index, userID := range requested {
-			if _, alreadyAssigned := currentByUser[userID]; alreadyAssigned {
+		for index, userUUID := range requested {
+			if _, alreadyAssigned := currentByUser[userUUID]; alreadyAssigned {
 				continue
 			}
-			if _, canAssign := eligible[userID]; !canAssign {
+			if _, canAssign := eligible[userUUID]; !canAssign {
 				return validationError(
-					fmt.Sprintf("assignee_ids[%d]", index),
+					fmt.Sprintf("assignee_uuids[%d]", index),
 					"assignee must be an active non-admin account",
 				)
 			}
 		}
 	}
 
-	removedUserIDs := make([]uuid.UUID, 0, len(current))
+	removedUserUUIDs := make([]uuid.UUID, 0, len(current))
 	for _, assignee := range current {
-		if _, keep := desired[assignee.UserID]; !keep {
-			removedUserIDs = append(removedUserIDs, assignee.UserID)
+		if _, keep := desired[assignee.UserUUID]; !keep {
+			removedUserUUIDs = append(removedUserUUIDs, assignee.UserUUID)
 		}
 	}
-	if len(removedUserIDs) > 0 {
-		var submittedUserIDs []uuid.UUID
+	if len(removedUserUUIDs) > 0 {
+		var submittedUserUUIDs []uuid.UUID
 		if err := db.Model(&model.Submission{}).
-			Where("topic_uuid = ? AND user_uuid IN ?", topic.ID, removedUserIDs).
+			Where("topic_uuid = ? AND user_uuid IN ?", topic.UUID, removedUserUUIDs).
 			Order("user_uuid").
-			Pluck("user_uuid", &submittedUserIDs).Error; err != nil {
+			Pluck("user_uuid", &submittedUserUUIDs).Error; err != nil {
 			return fmt.Errorf("check removed topic assignees: %w", err)
 		}
-		if len(submittedUserIDs) > 0 {
+		if len(submittedUserUUIDs) > 0 {
 			return ErrAssigneeHasSubmission
 		}
-		if err := db.Where("topic_uuid = ? AND user_uuid IN ?", topic.ID, removedUserIDs).
+		if err := db.Where("topic_uuid = ? AND user_uuid IN ?", topic.UUID, removedUserUUIDs).
 			Delete(&model.TopicAssignee{}).Error; err != nil {
 			return fmt.Errorf("remove topic assignees: %w", err)
 		}
 	}
 
-	if len(newUserIDs) > 0 {
-		assignees := make([]model.TopicAssignee, 0, len(newUserIDs))
-		for _, userID := range newUserIDs {
-			assignees = append(assignees, model.TopicAssignee{TopicID: topic.ID, UserID: userID})
+	if len(newUserUUIDs) > 0 {
+		assignees := make([]model.TopicAssignee, 0, len(newUserUUIDs))
+		for _, userUUID := range newUserUUIDs {
+			assignees = append(assignees, model.TopicAssignee{TopicUUID: topic.UUID, UserUUID: userUUID})
 		}
 		sort.Slice(assignees, func(left, right int) bool {
-			return assignees[left].UserID.String() < assignees[right].UserID.String()
+			return assignees[left].UserUUID.String() < assignees[right].UserUUID.String()
 		})
 		if err := db.Create(&assignees).Error; err != nil {
 			return fmt.Errorf("add topic assignees: %w", err)
@@ -374,33 +374,33 @@ func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.
 	return nil
 }
 
-func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateFieldInput) error {
+func synchronizeTopicFields(db *gorm.DB, topicUUID uuid.UUID, inputs []UpdateFieldInput) error {
 	var currentFields []model.TopicField
 	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("topic_uuid = ? AND hidden_at IS NULL", topicID).
+		Where("topic_uuid = ? AND hidden_at IS NULL", topicUUID).
 		Order("position").
 		Find(&currentFields).Error; err != nil {
 		return fmt.Errorf("lock topic fields: %w", err)
 	}
 
-	hasSubmissions, err := topicHasSubmissions(db, topicID)
+	hasSubmissions, err := topicHasSubmissions(db, topicUUID)
 	if err != nil {
 		return err
 	}
-	answeredFields, err := answeredTopicFields(db, topicID)
+	answeredFields, err := answeredTopicFields(db, topicUUID)
 	if err != nil {
 		return err
 	}
 
-	currentByID := make(map[uuid.UUID]model.TopicField, len(currentFields))
+	currentByUUID := make(map[uuid.UUID]model.TopicField, len(currentFields))
 	for _, field := range currentFields {
-		currentByID[field.ID] = field
+		currentByUUID[field.UUID] = field
 	}
 	retained := make(map[uuid.UUID]struct{}, len(inputs))
 	newFields := make([]FieldInput, 0, len(inputs))
 
 	for index, input := range inputs {
-		if input.ID == uuid.Nil {
+		if input.UUID == uuid.Nil {
 			required := true
 			if input.Required != nil {
 				required = *input.Required
@@ -415,9 +415,9 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 			continue
 		}
 
-		current, exists := currentByID[input.ID]
+		current, exists := currentByUUID[input.UUID]
 		if !exists {
-			return validationError(fmt.Sprintf("fields[%d].field_id", index), "field does not belong to this topic or is hidden")
+			return validationError(fmt.Sprintf("fields[%d].uuid", index), "field does not belong to this topic or is hidden")
 		}
 		if hasSubmissions && current.Type != input.Type {
 			return ErrFieldTypeLocked
@@ -431,7 +431,7 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 			required = *input.Required
 		}
 		if err := db.Model(&model.TopicField{}).
-			Where("uuid = ?", current.ID).
+			Where("uuid = ?", current.UUID).
 			Updates(map[string]any{
 				"position": input.Position,
 				"type":     input.Type,
@@ -441,19 +441,19 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 			}).Error; err != nil {
 			return fmt.Errorf("update topic field: %w", err)
 		}
-		retained[current.ID] = struct{}{}
+		retained[current.UUID] = struct{}{}
 	}
 
 	// ช่องเดิมที่ไม่ได้ส่งกลับมาคือช่องที่ผู้ใช้ลบ หากเคยมีคำตอบให้ซ่อน
 	// เพื่อรักษา key ใน submissions.values; ช่องที่ไม่เคยมีคำตอบลบแถวจริงได้.
 	hiddenAt := time.Now().UTC()
 	for _, current := range currentFields {
-		if _, keep := retained[current.ID]; keep {
+		if _, keep := retained[current.UUID]; keep {
 			continue
 		}
-		if _, answered := answeredFields[current.ID.String()]; answered {
+		if _, answered := answeredFields[current.UUID.String()]; answered {
 			if err := db.Model(&model.TopicField{}).
-				Where("uuid = ?", current.ID).
+				Where("uuid = ?", current.UUID).
 				Update("hidden_at", hiddenAt).Error; err != nil {
 				return fmt.Errorf("hide answered topic field: %w", err)
 			}
@@ -465,46 +465,46 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 	}
 
 	if len(newFields) > 0 {
-		if _, err := createTopicFields(db, topicID, newFields); err != nil {
+		if _, err := createTopicFields(db, topicUUID, newFields); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func topicHasSubmissions(db *gorm.DB, topicID uuid.UUID) (bool, error) {
+func topicHasSubmissions(db *gorm.DB, topicUUID uuid.UUID) (bool, error) {
 	var exists bool
 	if err := db.Raw(
 		"SELECT EXISTS (SELECT 1 FROM submissions WHERE topic_uuid = ?)",
-		topicID,
+		topicUUID,
 	).Scan(&exists).Error; err != nil {
 		return false, fmt.Errorf("check topic submissions: %w", err)
 	}
 	return exists, nil
 }
 
-func answeredTopicFields(db *gorm.DB, topicID uuid.UUID) (map[string]struct{}, error) {
+func answeredTopicFields(db *gorm.DB, topicUUID uuid.UUID) (map[string]struct{}, error) {
 	// ให้ PostgreSQL แตกเฉพาะ key ของ JSONB เพื่อลดการส่งข้อความคำตอบทั้งหมดกลับเข้า Go.
-	var fieldIDs []string
+	var fieldUUIDs []string
 	if err := db.Raw(`
 		SELECT DISTINCT answer.key
 		FROM submissions
 		CROSS JOIN LATERAL jsonb_object_keys(submissions.values) AS answer(key)
 		WHERE submissions.topic_uuid = ?
-	`, topicID).Scan(&fieldIDs).Error; err != nil {
+	`, topicUUID).Scan(&fieldUUIDs).Error; err != nil {
 		return nil, fmt.Errorf("list topic answers: %w", err)
 	}
-	answered := make(map[string]struct{}, len(fieldIDs))
-	for _, fieldID := range fieldIDs {
-		answered[fieldID] = struct{}{}
+	answered := make(map[string]struct{}, len(fieldUUIDs))
+	for _, fieldUUID := range fieldUUIDs {
+		answered[fieldUUID] = struct{}{}
 	}
 	return answered, nil
 }
 
-func lockTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
+func lockTopic(db *gorm.DB, topicUUID uuid.UUID) (model.Topic, error) {
 	var topic model.Topic
 	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("uuid = ?", topicID).
+		Where("uuid = ?", topicUUID).
 		Limit(1).
 		Find(&topic)
 	if query.Error != nil {
@@ -516,7 +516,7 @@ func lockTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
 	return topic, nil
 }
 
-func loadTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
+func loadTopic(db *gorm.DB, topicUUID uuid.UUID) (model.Topic, error) {
 	var topic model.Topic
 	query := db.
 		Preload("Division").
@@ -527,7 +527,7 @@ func loadTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
 		Preload("Assignees", func(query *gorm.DB) *gorm.DB {
 			return query.Order("user_uuid")
 		}).
-		Where("uuid = ?", topicID).
+		Where("uuid = ?", topicUUID).
 		Limit(1).
 		Find(&topic)
 	if query.Error != nil {

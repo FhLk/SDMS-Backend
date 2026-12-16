@@ -45,7 +45,7 @@ type DashboardFilter struct {
 }
 
 type Topic struct {
-	ID               uuid.UUID `json:"topic_id" gorm:"column:uuid"`
+	UUID             uuid.UUID `json:"uuid"`
 	Title            string    `json:"title"`
 	DueDate          string    `json:"due_date"`
 	IsSecret         bool      `json:"is_secret"`
@@ -73,7 +73,7 @@ type Dashboard struct {
 }
 
 func resolve(tx *gorm.DB, profile auth.Profile, code string) (model.Division, error) {
-	if profile.User.ID == uuid.Nil || (!profile.User.IsExec && len(profile.HeadDivisions) == 0) {
+	if profile.User.UUID == uuid.Nil || (!profile.User.IsExec && len(profile.HeadDivisions) == 0) {
 		return model.Division{}, ErrForbidden
 	}
 	var division model.Division
@@ -83,7 +83,7 @@ func resolve(tx *gorm.DB, profile auth.Profile, code string) (model.Division, er
 		}
 		return division, err
 	}
-	if !authorization.CanViewDivisionStats(profile, division.ID) {
+	if !authorization.CanViewDivisionStats(profile, division.UUID) {
 		return division, ErrForbidden
 	}
 	return division, nil
@@ -128,7 +128,7 @@ func (s *Service) Dashboard(ctx context.Context, profile auth.Profile, code stri
 		if err != nil {
 			return err
 		}
-		result.Division = executive.Division{ID: division.ID, Code: division.Code, Name: division.Name, ShortName: division.ShortName}
+		result.Division = executive.Division{UUID: division.UUID, Code: division.Code, Name: division.Name, ShortName: division.ShortName}
 		var year model.AcademicYear
 		query := tx
 		if filter.Year == nil {
@@ -147,7 +147,7 @@ func (s *Service) Dashboard(ctx context.Context, profile auth.Profile, code stri
 		}
 		result.Period = executive.Period{Year: year.Year, Semester: filter.Semester}
 		base := func() *gorm.DB {
-			q := tx.Table("topics AS t").Where("t.division_uuid = ? AND t.academic_year_uuid = ? AND t.is_open", division.ID, year.ID).
+			q := tx.Table("topics AS t").Where("t.division_uuid = ? AND t.academic_year_uuid = ? AND t.is_open", division.UUID, year.UUID).
 				Joins("LEFT JOIN topic_assignees AS a ON a.topic_uuid = t.uuid").
 				Joins("LEFT JOIN submissions AS s ON s.topic_uuid = a.topic_uuid AND s.user_uuid = a.user_uuid")
 			if filter.Semester != nil {
@@ -182,7 +182,7 @@ func (s *Service) Dashboard(ctx context.Context, profile auth.Profile, code stri
 		}
 		if len(result.Topics) > limit {
 			result.Topics = result.Topics[:limit]
-			cursor := result.Topics[limit-1].ID
+			cursor := result.Topics[limit-1].UUID
 			result.NextCursor = &cursor
 		}
 		return nil
@@ -195,8 +195,8 @@ func (s *Service) Dashboard(ctx context.Context, profile auth.Profile, code stri
 
 type AuditFilter struct {
 	PageFilter
-	TopicID *uuid.UUID `gorm:"column:topic_uuid"`
-	Action  string
+	TopicUUID *uuid.UUID
+	Action    string
 }
 
 type AuditPage struct {
@@ -212,7 +212,7 @@ func (s *Service) AuditLogs(ctx context.Context, profile auth.Profile, code stri
 		return AuditPage{}, err
 	}
 	action := strings.TrimSpace(filter.Action)
-	if len(action) > 64 || (action != "" && action != "topic.created" && action != "topic.updated" && action != "topic.closed" && action != "topic.reopened" && action != "topic.deleted") || (filter.TopicID != nil && *filter.TopicID == uuid.Nil) {
+	if len(action) > 64 || (action != "" && action != "topic.created" && action != "topic.updated" && action != "topic.closed" && action != "topic.reopened" && action != "topic.deleted") || (filter.TopicUUID != nil && *filter.TopicUUID == uuid.Nil) {
 		return AuditPage{}, ErrInvalidFilter
 	}
 	result := AuditPage{Items: make([]model.AuditLog, 0)}
@@ -222,12 +222,12 @@ func (s *Service) AuditLogs(ctx context.Context, profile auth.Profile, code stri
 			return err
 		}
 		q := tx.Where("resource = ?", "topic").Where(`metadata->>'division_uuid' = ? OR
-			(NOT jsonb_exists(metadata, 'division_uuid') AND EXISTS (SELECT 1 FROM topics t WHERE t.uuid = audit_logs.target_uuid AND t.division_uuid = ?))`, division.ID.String(), division.ID)
+			(NOT jsonb_exists(metadata, 'division_uuid') AND EXISTS (SELECT 1 FROM topics t WHERE t.uuid = audit_logs.target_uuid AND t.division_uuid = ?))`, division.UUID.String(), division.UUID)
 		if action != "" {
 			q = q.Where("action = ?", action)
 		}
-		if filter.TopicID != nil {
-			q = q.Where("target_uuid = ?", *filter.TopicID)
+		if filter.TopicUUID != nil {
+			q = q.Where("target_uuid = ?", *filter.TopicUUID)
 		}
 		if filter.Before != nil {
 			q = q.Where("uuid < ?", *filter.Before)
@@ -237,7 +237,7 @@ func (s *Service) AuditLogs(ctx context.Context, profile auth.Profile, code stri
 		}
 		if len(result.Items) > limit {
 			result.Items = result.Items[:limit]
-			cursor := result.Items[limit-1].ID
+			cursor := result.Items[limit-1].UUID
 			result.NextCursor = &cursor
 		}
 		return nil

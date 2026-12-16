@@ -49,7 +49,7 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 	service.now = func() time.Time {
 		return time.Date(2026, time.October, 13, 12, 0, 0, 0, bangkokLocation)
 	}
-	executiveProfile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: creator.ID}, IsExec: true}}
+	executiveProfile := auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: creator.UUID}, IsExec: true}}
 	headProfile := auth.Profile{User: creator, HeadDivisions: []model.Division{divisions[0]}}
 	baseline, err := service.Get(context.Background(), executiveProfile)
 	if err != nil {
@@ -69,11 +69,11 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 	_ = createHomeTopic(t, tx, divisions[2], academicYear, creator, true, "2026-10-20", "BE-15 no assignee "+suffix)
 
 	for _, topic := range []model.Topic{pending, overdue, onTime, late, closed} {
-		createHomeAssignee(t, tx, topic.ID, teacher.ID)
+		createHomeAssignee(t, tx, topic.UUID, teacher.UUID)
 	}
-	createHomeAssignee(t, tx, otherPending.ID, other.ID)
-	createHomeSubmission(t, tx, onTime.ID, teacher.ID, time.Date(2026, time.October, 13, 10, 0, 0, 0, bangkokLocation))
-	createHomeSubmission(t, tx, late.ID, teacher.ID, time.Date(2026, time.October, 13, 11, 0, 0, 0, bangkokLocation))
+	createHomeAssignee(t, tx, otherPending.UUID, other.UUID)
+	createHomeSubmission(t, tx, onTime.UUID, teacher.UUID, time.Date(2026, time.October, 13, 10, 0, 0, 0, bangkokLocation))
+	createHomeSubmission(t, tx, late.UUID, teacher.UUID, time.Date(2026, time.October, 13, 11, 0, 0, 0, bangkokLocation))
 
 	teacherDashboard, err := service.Get(context.Background(), auth.Profile{User: teacher})
 	if err != nil {
@@ -86,10 +86,10 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 	if teacherDashboard.Personal.Counts != wantMine {
 		t.Fatalf("teacher counts = %+v, want %+v", teacherDashboard.Personal.Counts, wantMine)
 	}
-	if len(teacherDashboard.Personal.PendingTopics) != 2 || teacherDashboard.Personal.PendingTopics[0].ID != overdue.ID || teacherDashboard.Personal.PendingTopics[1].ID != pending.ID {
+	if len(teacherDashboard.Personal.PendingTopics) != 2 || teacherDashboard.Personal.PendingTopics[0].UUID != overdue.UUID || teacherDashboard.Personal.PendingTopics[1].UUID != pending.UUID {
 		t.Fatalf("teacher pending topics = %+v", teacherDashboard.Personal.PendingTopics)
 	}
-	if len(teacherDashboard.Personal.RecentSubmissions) != 2 || teacherDashboard.Personal.RecentSubmissions[0].TopicID != late.ID {
+	if len(teacherDashboard.Personal.RecentSubmissions) != 2 || teacherDashboard.Personal.RecentSubmissions[0].TopicUUID != late.UUID {
 		t.Fatalf("teacher recent submissions = %+v", teacherDashboard.Personal.RecentSubmissions)
 	}
 
@@ -98,8 +98,8 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("Get(head) overview = %v, error = %v", headDashboard.Overview, err)
 	}
 	adminDashboard, err := service.Get(context.Background(), auth.Profile{User: model.User{
-		IDModel: model.IDModel{ID: creator.ID},
-		IsAdmin: true,
+		UUIDModel: model.UUIDModel{UUID: creator.UUID},
+		IsAdmin:   true,
 	}})
 	if err != nil {
 		t.Fatalf("Get(admin) error = %v", err)
@@ -156,19 +156,19 @@ func createHomeTopic(t *testing.T, db *gorm.DB, division model.Division, year mo
 		t.Fatalf("parse due date: %v", err)
 	}
 	topic := model.Topic{
-		DivisionID:     division.ID,
-		AcademicYearID: year.ID,
-		Semester:       1,
-		Title:          title,
-		DueDate:        due,
-		IsOpen:         true,
-		CreatedByID:    creator.ID,
+		DivisionUUID:     division.UUID,
+		AcademicYearUUID: year.UUID,
+		Semester:         1,
+		Title:            title,
+		DueDate:          due,
+		IsOpen:           true,
+		CreatedByUUID:    creator.UUID,
 	}
 	if err := db.Create(&topic).Error; err != nil {
 		t.Fatalf("create topic %s: %v", title, err)
 	}
 	if !open {
-		if err := db.Model(&model.Topic{}).Where("uuid = ?", topic.ID).Update("is_open", false).Error; err != nil {
+		if err := db.Model(&model.Topic{}).Where("uuid = ?", topic.UUID).Update("is_open", false).Error; err != nil {
 			t.Fatalf("close topic %s: %v", title, err)
 		}
 		topic.IsOpen = false
@@ -176,18 +176,18 @@ func createHomeTopic(t *testing.T, db *gorm.DB, division model.Division, year mo
 	return topic
 }
 
-func createHomeAssignee(t *testing.T, db *gorm.DB, topicID, userID uuid.UUID) {
+func createHomeAssignee(t *testing.T, db *gorm.DB, topicUUID, userUUID uuid.UUID) {
 	t.Helper()
-	if err := db.Create(&model.TopicAssignee{TopicID: topicID, UserID: userID}).Error; err != nil {
+	if err := db.Create(&model.TopicAssignee{TopicUUID: topicUUID, UserUUID: userUUID}).Error; err != nil {
 		t.Fatalf("create assignee: %v", err)
 	}
 }
 
-func createHomeSubmission(t *testing.T, db *gorm.DB, topicID, userID uuid.UUID, submittedAt time.Time) {
+func createHomeSubmission(t *testing.T, db *gorm.DB, topicUUID, userUUID uuid.UUID, submittedAt time.Time) {
 	t.Helper()
 	submission := model.Submission{
-		TopicID:     topicID,
-		UserID:      userID,
+		TopicUUID:   topicUUID,
+		UserUUID:    userUUID,
 		Values:      datatypes.JSON(`{}`),
 		SubmittedAt: submittedAt.UTC(),
 		UpdatedAt:   submittedAt.UTC(),

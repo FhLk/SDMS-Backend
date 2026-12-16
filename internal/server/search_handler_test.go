@@ -25,14 +25,14 @@ func (f fakeSearchService) Search(ctx context.Context, input searchdomain.Input)
 }
 
 func TestSearchParsesFiltersAndReturnsPagination(t *testing.T) {
-	viewerID := uuid.New()
-	byID := uuid.New()
-	submissionID := uuid.New()
-	topicID := uuid.New()
-	fileID := uuid.New()
-	fieldID := uuid.New()
+	viewerUUID := uuid.New()
+	byUUID := uuid.New()
+	submissionUUID := uuid.New()
+	topicUUID := uuid.New()
+	fileUUID := uuid.New()
+	fieldUUID := uuid.New()
 	division := model.Division{
-		IDModel:   model.IDModel{ID: uuid.New()},
+		UUIDModel: model.UUIDModel{UUID: uuid.New()},
 		Code:      "aca",
 		Name:      "ฝ่ายวิชาการ",
 		ShortName: "วิชาการ",
@@ -40,25 +40,25 @@ func TestSearchParsesFiltersAndReturnsPagination(t *testing.T) {
 	submittedAt := time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC)
 	service := fakeSearchService{
 		search: func(_ context.Context, input searchdomain.Input) (searchdomain.Result, error) {
-			if input.Profile.User.ID != viewerID || input.Query != "ภาษาไทย" || input.Division != "aca" {
+			if input.Profile.User.UUID != viewerUUID || input.Query != "ภาษาไทย" || input.Division != "aca" {
 				t.Fatalf("search identity/query input = %+v", input)
 			}
 			if input.Year == nil || *input.Year != 2569 || input.Semester == nil || *input.Semester != 2 {
 				t.Fatalf("search year/semester input = %+v", input)
 			}
-			if input.By == nil || *input.By != byID || input.Page != 2 || input.PageSize != 10 {
+			if input.By == nil || *input.By != byUUID || input.Page != 2 || input.PageSize != 10 {
 				t.Fatalf("search by/pagination input = %+v", input)
 			}
 			return searchdomain.Result{
 				Items: []searchdomain.Item{{
-					SubmissionID: submissionID,
+					SubmissionUUID: submissionUUID,
 					Topic: searchdomain.Topic{
-						ID: topicID, Title: "หัวข้อภาษาไทย", Division: division,
+						UUID: topicUUID, Title: "หัวข้อภาษาไทย", Division: division,
 						AcademicYear: 2569, Semester: 2,
 						DueDate: time.Date(2026, time.October, 12, 0, 0, 0, 0, time.UTC),
 					},
 					SubmittedBy: model.User{
-						IDModel:   model.IDModel{ID: byID},
+						UUIDModel: model.UUIDModel{UUID: byUUID},
 						Username:  "teacher.one",
 						Prefix:    "นาย",
 						FirstName: "ครู",
@@ -66,13 +66,13 @@ func TestSearchParsesFiltersAndReturnsPagination(t *testing.T) {
 					},
 					Values: json.RawMessage(`{"note":"ข้อมูล"}`),
 					Files: []searchdomain.File{{
-						ID: fileID, FieldID: fieldID, OriginalName: "หลักฐาน.pdf",
+						UUID: fileUUID, FieldUUID: fieldUUID, OriginalName: "หลักฐาน.pdf",
 						MimeType: "application/pdf", SizeBytes: 7, CreatedAt: submittedAt,
 					}},
 					Status: searchdomain.StatusLate, SubmittedAt: submittedAt, UpdatedAt: submittedAt,
 				}},
 				Topics: []searchdomain.Topic{{
-					ID: topicID, Title: "หัวข้อภาษาไทย", Division: division,
+					UUID: topicUUID, Title: "หัวข้อภาษาไทย", Division: division,
 					AcademicYear: 2569, Semester: 2,
 					DueDate: time.Date(2026, time.October, 12, 0, 0, 0, 0, time.UTC),
 					IsOpen:  true,
@@ -82,8 +82,8 @@ func TestSearchParsesFiltersAndReturnsPagination(t *testing.T) {
 			}, nil
 		},
 	}
-	app := searchTestApp(service, auth.Profile{User: model.User{IDModel: model.IDModel{ID: viewerID}}})
-	path := "/api/search?q=" + url.QueryEscape("ภาษาไทย") + "&division=aca&year=2569&semester=2&by=" + byID.String() + "&page=2&page_size=10"
+	app := searchTestApp(service, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: viewerUUID}}})
+	path := "/api/search?q=" + url.QueryEscape("ภาษาไทย") + "&division=aca&year=2569&semester=2&by=" + byUUID.String() + "&page=2&page_size=10"
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "search-session"})
 
@@ -97,16 +97,16 @@ func TestSearchParsesFiltersAndReturnsPagination(t *testing.T) {
 	}
 	var response searchResponse
 	decodeSuccessData(t, res, &response)
-	if len(response.Items) != 1 || response.Items[0].SubmissionID != submissionID || response.Items[0].Topic.ID != topicID {
+	if len(response.Items) != 1 || response.Items[0].SubmissionUUID != submissionUUID || response.Items[0].Topic.UUID != topicUUID {
 		t.Fatalf("items = %+v", response.Items)
 	}
 	if got := response.Items[0].SubmittedBy; got.Prefix != "นาย" || got.FirstName != "ครู" || got.LastName != "หนึ่ง" || got.FullName != "นายครู หนึ่ง" {
 		t.Fatalf("submitted_by = %+v, want split fields and computed full_name", got)
 	}
-	if len(response.Items[0].Files) != 1 || response.Items[0].Files[0].ID != fileID {
+	if len(response.Items[0].Files) != 1 || response.Items[0].Files[0].UUID != fileUUID {
 		t.Fatalf("files = %+v", response.Items[0].Files)
 	}
-	if len(response.Topics) != 1 || response.Topics[0].ID != topicID || response.TopicTotal != 1 {
+	if len(response.Topics) != 1 || response.Topics[0].UUID != topicUUID || response.TopicTotal != 1 {
 		t.Fatalf("topics/total = %+v/%d", response.Topics, response.TopicTotal)
 	}
 	if response.Pagination.Page != 2 || response.Pagination.PageSize != 10 || response.Pagination.Total != 11 || response.Pagination.TotalPages != 2 {
@@ -125,7 +125,7 @@ func TestSearchUsesPaginationDefaults(t *testing.T) {
 			return searchdomain.Result{Items: make([]searchdomain.Item, 0), Page: 1, PageSize: searchdomain.DefaultPageSize}, nil
 		},
 	}
-	app := searchTestApp(service, auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}}})
+	app := searchTestApp(service, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}}})
 	req := httptest.NewRequest(http.MethodGet, "/api/search", nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "search-session"})
 	res, err := app.Test(req)
@@ -157,7 +157,7 @@ func TestSearchRejectsInvalidQueryParametersBeforeService(t *testing.T) {
 					return searchdomain.Result{}, nil
 				},
 			}
-			app := searchTestApp(service, auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}}})
+			app := searchTestApp(service, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}}})
 			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
 			req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "search-session"})
 			res, err := app.Test(req)

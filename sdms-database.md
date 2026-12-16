@@ -40,8 +40,6 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 
 ฐานข้อมูลเดิมเพิ่มเฉพาะสามตารางด้วย `go run ./cmd/migrate -personal-only` ตารางส่วนตัวเพิกถอนสิทธิ์ของ PUBLIC และ Supabase anon/authenticated เพื่อให้เข้าผ่าน API ที่ตรวจ session ของแอป runtime role ที่แยกจากเจ้าของต้องได้รับสิทธิ์ CRUD โดยผู้ดูแลฐานข้อมูล
 
-ใช้ `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` เพื่อให้ runtime role ที่ระบุมี USAGE ของ schema และ CRUD ของ 12 ตารางแอป ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT คำสั่งทำใน transaction และไม่ให้สิทธิ์กับตารางอื่น เช่นตาราง legacy หรือ PUBLIC/anon/authenticated ใช้ migration connection ที่เป็นเจ้าของตาราง/มีสิทธิ์ GRANT; ส่ง `-runtime-role` ร่วมกับ migration ปกติได้เพื่ออัปเดตสิทธิ์หลังสร้างตารางใหม่
-
 ## 2. ER diagram
 
 เส้น `||--o{` อ่านว่า 1 ต่อ 0 หรือหลายแถว · `||--|{` คือ 1 ต่ออย่างน้อย 1 แถว · `|o--o|` คือ 0 หรือ 1 ทั้งสองฝั่ง
@@ -487,8 +485,7 @@ object ที่ key คือ `topic_fields.uuid` (เป็นข้อคว�
 
 โมเดลที่ใช้งานจริงอยู่ใน [`internal/model/models.go`](internal/model/models.go) และ initializer/migration อยู่ใน [`internal/migration/migration.go`](internal/migration/migration.go)
 
-- โมเดลหลัก embed `IDModel` ซึ่งสร้าง UUIDv7 อัตโนมัติใน `BeforeCreate`
-- ชื่อตัวแปร Go ใช้ `ID`, `TopicID`, `FieldID`, `UserID` ตามหน้าที่ และ API ใช้ `topic_id`, `file_id`, `field_id`, `user_id` ตาม OpenAPI 2.0 คอลัมน์ PostgreSQL เดิมยังใช้ชื่อเดิมผ่าน `gorm:"column:..."` จึงไม่ต้องย้ายข้อมูล
+- ทุก model embed `UUIDModel` ซึ่งสร้าง UUIDv7 อัตโนมัติใน `BeforeCreate`
 - `topic_assignees` มี `uuid` ของตัวเอง พร้อม unique composite key ป้องกันความสัมพันธ์ซ้ำ
 - migration เปลี่ยนชื่อตารางเดิม `users` เป็น `accounts` โดยรักษาข้อมูลและ foreign key เดิมไว้ แล้วลบคอลัมน์ `position`
 - migration ลบตารางเดิม `user_divisions` เพราะบุคลากรทุกคนอยู่ทุกฝ่ายโดยอัตโนมัติ
@@ -498,19 +495,19 @@ object ที่ key คือ `topic_fields.uuid` (เป็นข้อคว�
 โครงหลักของ primary key:
 
 ```go
-type IDModel struct {
-	ID uuid.UUID `gorm:"type:uuid;primaryKey;column:uuid" json:"id"`
+type UUIDModel struct {
+	UUID uuid.UUID `gorm:"type:uuid;primaryKey" json:"uuid"`
 }
 
-func (m *IDModel) BeforeCreate(_ *gorm.DB) error {
-	if m.ID != uuid.Nil {
+func (m *UUIDModel) BeforeCreate(_ *gorm.DB) error {
+	if m.UUID != uuid.Nil {
 		return nil
 	}
 	generated, err := uuid.NewV7()
 	if err != nil {
 		return err
 	}
-	m.ID = generated
+	m.UUID = generated
 	return nil
 }
 ```

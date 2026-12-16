@@ -30,19 +30,19 @@ func (f fakeUploadService) Upload(ctx context.Context, input upload.UploadInput)
 	return f.upload(ctx, input)
 }
 
-func (f fakeUploadService) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profile) (upload.OpenedFile, error) {
-	return f.open(ctx, fileID, profile)
+func (f fakeUploadService) Open(ctx context.Context, fileUUID uuid.UUID, profile auth.Profile) (upload.OpenedFile, error) {
+	return f.open(ctx, fileUUID, profile)
 }
 
-func (f fakeUploadService) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
-	return f.delete(ctx, fileID, userID)
+func (f fakeUploadService) Delete(ctx context.Context, fileUUID, userUUID uuid.UUID) error {
+	return f.delete(ctx, fileUUID, userUUID)
 }
 
 func TestUploadCreatesStagedFileForAuthenticatedUser(t *testing.T) {
-	topicID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51001")
-	fieldID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51002")
-	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51003")
-	fileID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51004")
+	topicUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51001")
+	fieldUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51002")
+	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51003")
+	fileUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb51004")
 	createdAt := time.Date(2026, time.October, 13, 7, 0, 0, 0, time.UTC)
 	var received upload.UploadInput
 	service := fakeUploadService{
@@ -56,20 +56,20 @@ func TestUploadCreatesStagedFileForAuthenticatedUser(t *testing.T) {
 				t.Fatalf("content = %q, want %q", got, want)
 			}
 			return model.File{
-				IDModel:      model.IDModel{ID: fileID},
-				TopicID:      input.TopicID,
-				FieldID:      input.FieldID,
-				UploadedByID: input.UploadedByID,
-				OriginalName: input.OriginalName,
-				MimeType:     input.MimeType,
-				SizeBytes:    int64(len(content)),
-				Status:       model.FileStaged,
-				CreatedAt:    createdAt,
+				UUIDModel:      model.UUIDModel{UUID: fileUUID},
+				TopicUUID:      input.TopicUUID,
+				FieldUUID:      input.FieldUUID,
+				UploadedByUUID: input.UploadedByUUID,
+				OriginalName:   input.OriginalName,
+				MimeType:       input.MimeType,
+				SizeBytes:      int64(len(content)),
+				Status:         model.FileStaged,
+				CreatedAt:      createdAt,
 			}, nil
 		},
 	}
-	app := uploadTestApp(service, userID)
-	req := multipartUploadRequest(t, topicID, fieldID, "report.pdf", "application/pdf", []byte("document"))
+	app := uploadTestApp(service, userUUID)
+	req := multipartUploadRequest(t, topicUUID, fieldUUID, "report.pdf", "application/pdf", []byte("document"))
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -79,7 +79,7 @@ func TestUploadCreatesStagedFileForAuthenticatedUser(t *testing.T) {
 	if got, want := res.StatusCode, http.StatusOK; got != want {
 		t.Fatalf("status = %d, want %d", got, want)
 	}
-	if received.TopicID != topicID || received.FieldID != fieldID || received.UploadedByID != userID {
+	if received.TopicUUID != topicUUID || received.FieldUUID != fieldUUID || received.UploadedByUUID != userUUID {
 		t.Fatalf("Upload input = %+v", received)
 	}
 	if received.OriginalName != "report.pdf" || received.MimeType != "application/pdf" || received.SizeHint != 8 {
@@ -88,7 +88,7 @@ func TestUploadCreatesStagedFileForAuthenticatedUser(t *testing.T) {
 
 	var response uploadResponse
 	decodeSuccessData(t, res, &response)
-	if response.ID != fileID || response.Status != model.FileStaged || response.SizeBytes != 8 {
+	if response.UUID != fileUUID || response.Status != model.FileStaged || response.SizeBytes != 8 {
 		t.Fatalf("response = %+v", response)
 	}
 }
@@ -113,20 +113,20 @@ func TestUploadMapsOversizedFileTo413(t *testing.T) {
 }
 
 func TestDeleteUploadUsesAuthenticatedOwner(t *testing.T) {
-	fileID := uuid.New()
-	userID := uuid.New()
+	fileUUID := uuid.New()
+	userUUID := uuid.New()
 	called := false
 	service := fakeUploadService{
-		delete: func(_ context.Context, gotFileID, gotUserID uuid.UUID) error {
+		delete: func(_ context.Context, gotFileUUID, gotUserUUID uuid.UUID) error {
 			called = true
-			if gotFileID != fileID || gotUserID != userID {
-				t.Fatalf("Delete(%s, %s), want (%s, %s)", gotFileID, gotUserID, fileID, userID)
+			if gotFileUUID != fileUUID || gotUserUUID != userUUID {
+				t.Fatalf("Delete(%s, %s), want (%s, %s)", gotFileUUID, gotUserUUID, fileUUID, userUUID)
 			}
 			return nil
 		},
 	}
-	app := uploadTestApp(service, userID)
-	req := httptest.NewRequest(http.MethodDelete, "/api/uploads/"+fileID.String(), nil)
+	app := uploadTestApp(service, userUUID)
+	req := httptest.NewRequest(http.MethodDelete, "/api/uploads/"+fileUUID.String(), nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "upload-session"})
 	res, err := app.Test(req)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestDeleteUploadUsesAuthenticatedOwner(t *testing.T) {
 }
 
 func TestDownloadFileStreamsWithSafeDisposition(t *testing.T) {
-	userID := uuid.New()
+	userUUID := uuid.New()
 	tests := []struct {
 		name            string
 		mimeType        string
@@ -165,16 +165,16 @@ func TestDownloadFileStreamsWithSafeDisposition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fileID := uuid.New()
+			fileUUID := uuid.New()
 			content := []byte("streamed-content")
 			service := fakeUploadService{
-				open: func(_ context.Context, gotFileID uuid.UUID, profile auth.Profile) (upload.OpenedFile, error) {
-					if gotFileID != fileID || profile.User.ID != userID {
-						t.Fatalf("Open(%s, %s), want (%s, %s)", gotFileID, profile.User.ID, fileID, userID)
+				open: func(_ context.Context, gotFileUUID uuid.UUID, profile auth.Profile) (upload.OpenedFile, error) {
+					if gotFileUUID != fileUUID || profile.User.UUID != userUUID {
+						t.Fatalf("Open(%s, %s), want (%s, %s)", gotFileUUID, profile.User.UUID, fileUUID, userUUID)
 					}
 					return upload.OpenedFile{
 						File: model.File{
-							IDModel:      model.IDModel{ID: fileID},
+							UUIDModel:    model.UUIDModel{UUID: fileUUID},
 							OriginalName: tt.originalName,
 							MimeType:     tt.mimeType,
 							SizeBytes:    int64(len(content)),
@@ -183,8 +183,8 @@ func TestDownloadFileStreamsWithSafeDisposition(t *testing.T) {
 					}, nil
 				},
 			}
-			app := uploadTestApp(service, userID)
-			req := httptest.NewRequest(http.MethodGet, "/api/files/"+fileID.String()+tt.query, nil)
+			app := uploadTestApp(service, userUUID)
+			req := httptest.NewRequest(http.MethodGet, "/api/files/"+fileUUID.String()+tt.query, nil)
 			req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "upload-session"})
 
 			res, err := app.Test(req)
@@ -285,27 +285,27 @@ func TestDownloadFileMapsAccessErrors(t *testing.T) {
 	}
 }
 
-func uploadTestApp(service uploadService, userID uuid.UUID) *fiber.App {
+func uploadTestApp(service uploadService, userUUID uuid.UUID) *fiber.App {
 	authService := fakeAuthService{
 		currentUser: func(_ context.Context, token string) (auth.Profile, error) {
 			if token != "upload-session" {
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}
-			return auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}}, nil
+			return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}}, nil
 		},
 	}
 	return New(Dependencies{Auth: authService, AuthConfig: testAuthConfig(), Uploads: service})
 }
 
-func multipartUploadRequest(t *testing.T, topicID, fieldID uuid.UUID, filename, mimeType string, content []byte) *http.Request {
+func multipartUploadRequest(t *testing.T, topicUUID, fieldUUID uuid.UUID, filename, mimeType string, content []byte) *http.Request {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("topic_id", topicID.String()); err != nil {
-		t.Fatalf("write topic_id: %v", err)
+	if err := writer.WriteField("topic_uuid", topicUUID.String()); err != nil {
+		t.Fatalf("write topic_uuid: %v", err)
 	}
-	if err := writer.WriteField("field_id", fieldID.String()); err != nil {
-		t.Fatalf("write field_id: %v", err)
+	if err := writer.WriteField("field_uuid", fieldUUID.String()); err != nil {
+		t.Fatalf("write field_uuid: %v", err)
 	}
 	partHeader := make(textproto.MIMEHeader)
 	partHeader.Set("Content-Disposition", `form-data; name="file"; filename="`+filename+`"`)

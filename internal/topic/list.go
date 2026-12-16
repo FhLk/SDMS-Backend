@@ -28,13 +28,13 @@ var topicBangkokLocation = time.FixedZone("Asia/Bangkok", 7*60*60)
 // ListItem คือข้อมูลสรุปสำหรับหน้ารายการ ไม่โหลด fields และ assignees ทั้งชุด
 // แต่คืนจำนวนการส่งกับสถานะของผู้ใช้ที่คำนวณจาก snapshot ใน topic_assignees.
 type ListItem struct {
-	ID             uuid.UUID `gorm:"column:uuid"`
+	UUID           uuid.UUID
 	Semester       int16
 	Title          string
 	DueDate        time.Time
 	IsOpen         bool
 	IsSecret       bool
-	CreatedByID    uuid.UUID `gorm:"column:created_by_uuid"`
+	CreatedByUUID  uuid.UUID
 	SubmittedCount int64
 	AssigneeCount  int64
 	IsAssigned     bool
@@ -52,13 +52,13 @@ type DivisionTopics struct {
 }
 
 type topicListRow struct {
-	ID             uuid.UUID `gorm:"column:uuid"`
+	UUID           uuid.UUID
 	Semester       int16
 	Title          string
 	DueDate        time.Time
 	IsOpen         bool
 	IsSecret       bool
-	CreatedByID    uuid.UUID `gorm:"column:created_by_uuid"`
+	CreatedByUUID  uuid.UUID
 	SubmittedCount int64
 	AssigneeCount  int64
 	IsAssigned     bool
@@ -79,12 +79,12 @@ func (s *Service) ListDivisions(ctx context.Context) ([]model.Division, error) {
 
 // ListDivisionTopics ใช้ปีปัจจุบันเมื่อไม่ส่ง year และสรุป x/y ใน query เดียว.
 // x นับเฉพาะ submission ของคนที่อยู่ใน snapshot เพื่อไม่ให้ข้อมูลผิดปกติเพิ่มยอด.
-func (s *Service) ListDivisionTopics(ctx context.Context, divisionCode string, year *int16, userID uuid.UUID) (DivisionTopics, error) {
+func (s *Service) ListDivisionTopics(ctx context.Context, divisionCode string, year *int16, userUUID uuid.UUID) (DivisionTopics, error) {
 	divisionCode = strings.ToLower(strings.TrimSpace(divisionCode))
 	if divisionCode == "" {
 		return DivisionTopics{}, validationError("code", "division code is required")
 	}
-	if userID == uuid.Nil {
+	if userUUID == uuid.Nil {
 		return DivisionTopics{}, validationError("user_uuid", "user UUID is required")
 	}
 	if year != nil && (*year < 2400 || *year > 3000) {
@@ -126,9 +126,9 @@ func (s *Service) ListDivisionTopics(ctx context.Context, divisionCode string, y
 			) AS is_assigned,
 			(SELECT mine_submission.submitted_at FROM submissions AS mine_submission
 			 WHERE mine_submission.topic_uuid = topics.uuid AND mine_submission.user_uuid = ?
-			 LIMIT 1) AS my_submitted_at`, userID, userID).
-		Where("topics.division_uuid = ?", division.ID).
-		Where("topics.academic_year_uuid = ?", academicYear.ID).
+			 LIMIT 1) AS my_submitted_at`, userUUID, userUUID).
+		Where("topics.division_uuid = ?", division.UUID).
+		Where("topics.academic_year_uuid = ?", academicYear.UUID).
 		Order("topics.is_open DESC").
 		Order("topics.due_date ASC").
 		Order("topics.created_at DESC").
@@ -183,13 +183,13 @@ func findListAcademicYear(db *gorm.DB, year *int16) (model.AcademicYear, error) 
 
 func newListItem(row topicListRow, now time.Time) ListItem {
 	return ListItem{
-		ID:             row.ID,
+		UUID:           row.UUID,
 		Semester:       row.Semester,
 		Title:          row.Title,
 		DueDate:        row.DueDate,
 		IsOpen:         row.IsOpen,
 		IsSecret:       row.IsSecret,
-		CreatedByID:    row.CreatedByID,
+		CreatedByUUID:  row.CreatedByUUID,
 		SubmittedCount: row.SubmittedCount,
 		AssigneeCount:  row.AssigneeCount,
 		IsAssigned:     row.IsAssigned,

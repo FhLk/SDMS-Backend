@@ -42,9 +42,9 @@ type Service struct {
 }
 
 type UpsertInput struct {
-	TopicID uuid.UUID `gorm:"column:topic_uuid"`
-	UserID  uuid.UUID `gorm:"column:user_uuid"`
-	Values  map[string]json.RawMessage
+	TopicUUID uuid.UUID
+	UserUUID  uuid.UUID
+	Values    map[string]json.RawMessage
 }
 
 type PendingItem struct {
@@ -65,18 +65,18 @@ func NewService(db *gorm.DB, store objectRemover) *Service {
 
 // ListPending คืนเฉพาะหัวข้อเปิดที่ผู้ใช้มี assignment แต่ยังไม่มี submission
 // โดยเรียงกำหนดส่งใกล้สุดก่อนเพื่อใช้บนหน้า "สิ่งที่ต้องส่ง".
-func (s *Service) ListPending(ctx context.Context, userID uuid.UUID) ([]PendingItem, error) {
-	if userID == uuid.Nil {
-		return nil, &ValidationError{Fields: []FieldViolation{{Field: "user_id", Message: "user UUID is required"}}}
+func (s *Service) ListPending(ctx context.Context, userUUID uuid.UUID) ([]PendingItem, error) {
+	if userUUID == uuid.Nil {
+		return nil, &ValidationError{Fields: []FieldViolation{{Field: "user_uuid", Message: "user UUID is required"}}}
 	}
 	var topics []model.Topic
 	err := s.db.WithContext(ctx).
 		Preload("Division").
 		Preload("AcademicYear").
-		Joins("JOIN topic_assignees ON topic_assignees.topic_uuid = topics.uuid AND topic_assignees.user_uuid = ?", userID).
+		Joins("JOIN topic_assignees ON topic_assignees.topic_uuid = topics.uuid AND topic_assignees.user_uuid = ?", userUUID).
 		Joins("JOIN accounts ON accounts.uuid = topic_assignees.user_uuid AND accounts.is_admin = ?", false).
 		Where("topics.is_open = ?", true).
-		Where("NOT EXISTS (SELECT 1 FROM submissions WHERE submissions.topic_uuid = topics.uuid AND submissions.user_uuid = ?)", userID).
+		Where("NOT EXISTS (SELECT 1 FROM submissions WHERE submissions.topic_uuid = topics.uuid AND submissions.user_uuid = ?)", userUUID).
 		Order("topics.due_date ASC").
 		Order("topics.created_at ASC").
 		Order("topics.uuid ASC").
@@ -98,25 +98,25 @@ func (s *Service) ListPending(ctx context.Context, userID uuid.UUID) ([]PendingI
 }
 
 // GetMine คืนแบบฟอร์มและคำตอบของผู้ใช้ ถ้ายังไม่เคยส่ง Submission จะเป็น nil.
-func (s *Service) GetMine(ctx context.Context, topicID, userID uuid.UUID) (Detail, error) {
-	if err := validateIdentity(topicID, userID); err != nil {
+func (s *Service) GetMine(ctx context.Context, topicUUID, userUUID uuid.UUID) (Detail, error) {
+	if err := validateIdentity(topicUUID, userUUID); err != nil {
 		return Detail{}, err
 	}
 	db := s.db.WithContext(ctx)
-	topic, err := loadSubmissionTopic(db, topicID, false)
+	topic, err := loadSubmissionTopic(db, topicUUID, false)
 	if err != nil {
 		return Detail{}, err
 	}
-	if err := ensureAssigned(db, topicID, userID, false); err != nil {
+	if err := ensureAssigned(db, topicUUID, userUUID, false); err != nil {
 		return Detail{}, err
 	}
-	return loadDetail(db, topic, userID)
+	return loadDetail(db, topic, userUUID)
 }
 
 // Upsert สร้างหรือแก้คำตอบใน transaction เดียวกับการผูกไฟล์ staged.
 // การแก้ไขจะเปลี่ยนเฉพาะ values/updated_at และคง submitted_at ครั้งแรกไว้เสมอ.
 func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error) {
-	if err := validateIdentity(input.TopicID, input.UserID); err != nil {
+	if err := validateIdentity(input.TopicUUID, input.UserUUID); err != nil {
 		return Detail{}, err
 	}
 	if input.Values == nil {
@@ -125,7 +125,7 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 
 	var detail Detail
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		topic, err := loadSubmissionTopic(tx, input.TopicID, true)
+		topic, err := loadSubmissionTopic(tx, input.TopicUUID, true)
 		if err != nil {
 			return err
 		}
@@ -134,11 +134,11 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 		}
 		// UPDATE lock ของ assignment ทำให้การส่งครั้งแรกพร้อมกันของคนเดียวกันเรียงคิว
 		// ก่อนอ่าน submission จึงไม่ชน unique key แล้วกลายเป็น 500.
-		if err := ensureAssigned(tx, input.TopicID, input.UserID, true); err != nil {
+		if err := ensureAssigned(tx, input.TopicUUID, input.UserUUID, true); err != nil {
 			return err
 		}
 
-		existing, err := findSubmission(tx, input.TopicID, input.UserID, true)
+		existing, err := findSubmission(tx, input.TopicUUID, input.UserUUID, true)
 		if err != nil {
 			return err
 		}
@@ -163,8 +163,8 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 		current := existing
 		if current == nil {
 			current = &model.Submission{
-				TopicID:     input.TopicID,
-				UserID:      input.UserID,
+				TopicUUID:   input.TopicUUID,
+				UserUUID:    input.UserUUID,
 				Values:      datatypes.JSON(encoded),
 				SubmittedAt: now,
 				UpdatedAt:   now,
@@ -186,10 +186,10 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 		if err := s.reconcileFiles(ctx, tx, current, topic.Fields, references); err != nil {
 			return err
 		}
-		if err := tx.Where("topic_uuid = ? AND user_uuid = ?", input.TopicID, input.UserID).Delete(&model.SubmissionDraft{}).Error; err != nil {
+		if err := tx.Where("topic_uuid = ? AND user_uuid = ?", input.TopicUUID, input.UserUUID).Delete(&model.SubmissionDraft{}).Error; err != nil {
 			return fmt.Errorf("clear submitted draft: %w", err)
 		}
-		loaded, err := loadDetail(tx, topic, input.UserID)
+		loaded, err := loadDetail(tx, topic, input.UserUUID)
 		if err != nil {
 			return err
 		}
@@ -202,13 +202,13 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 	return detail, nil
 }
 
-func validateIdentity(topicID, userID uuid.UUID) error {
+func validateIdentity(topicUUID, userUUID uuid.UUID) error {
 	violations := make([]FieldViolation, 0, 2)
-	if topicID == uuid.Nil {
-		violations = append(violations, FieldViolation{Field: "topic_id", Message: "topic UUID is required"})
+	if topicUUID == uuid.Nil {
+		violations = append(violations, FieldViolation{Field: "topic_uuid", Message: "topic UUID is required"})
 	}
-	if userID == uuid.Nil {
-		violations = append(violations, FieldViolation{Field: "user_id", Message: "user UUID is required"})
+	if userUUID == uuid.Nil {
+		violations = append(violations, FieldViolation{Field: "user_uuid", Message: "user UUID is required"})
 	}
 	if len(violations) > 0 {
 		return &ValidationError{Fields: violations}
@@ -216,7 +216,7 @@ func validateIdentity(topicID, userID uuid.UUID) error {
 	return nil
 }
 
-func loadSubmissionTopic(db *gorm.DB, topicID uuid.UUID, lock bool) (model.Topic, error) {
+func loadSubmissionTopic(db *gorm.DB, topicUUID uuid.UUID, lock bool) (model.Topic, error) {
 	var topic model.Topic
 	query := db
 	if lock {
@@ -229,7 +229,7 @@ func loadSubmissionTopic(db *gorm.DB, topicID uuid.UUID, lock bool) (model.Topic
 			return fields.Where("hidden_at IS NULL").Order("position, uuid")
 		}).
 		Preload("Assignees").
-		Where("uuid = ?", topicID).
+		Where("uuid = ?", topicUUID).
 		Limit(1).
 		Find(&topic)
 	if result.Error != nil {
@@ -241,13 +241,13 @@ func loadSubmissionTopic(db *gorm.DB, topicID uuid.UUID, lock bool) (model.Topic
 	return topic, nil
 }
 
-func ensureAssigned(db *gorm.DB, topicID, userID uuid.UUID, lock bool) error {
+func ensureAssigned(db *gorm.DB, topicUUID, userUUID uuid.UUID, lock bool) error {
 	var assignee model.TopicAssignee
 	query := db
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicID, userID).
+	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicUUID, userUUID).
 		Where("user_uuid IN (?)", db.Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
 		Limit(1).Find(&assignee)
 	if result.Error != nil {
@@ -259,13 +259,13 @@ func ensureAssigned(db *gorm.DB, topicID, userID uuid.UUID, lock bool) error {
 	return nil
 }
 
-func findSubmission(db *gorm.DB, topicID, userID uuid.UUID, lock bool) (*model.Submission, error) {
+func findSubmission(db *gorm.DB, topicUUID, userUUID uuid.UUID, lock bool) (*model.Submission, error) {
 	var submission model.Submission
 	query := db
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicID, userID).Limit(1).Find(&submission)
+	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicUUID, userUUID).Limit(1).Find(&submission)
 	if result.Error != nil {
 		return nil, fmt.Errorf("find my submission: %w", result.Error)
 	}
@@ -275,8 +275,8 @@ func findSubmission(db *gorm.DB, topicID, userID uuid.UUID, lock bool) (*model.S
 	return &submission, nil
 }
 
-func loadDetail(db *gorm.DB, topic model.Topic, userID uuid.UUID) (Detail, error) {
-	submission, err := findSubmission(db, topic.ID, userID, false)
+func loadDetail(db *gorm.DB, topic model.Topic, userUUID uuid.UUID) (Detail, error) {
+	submission, err := findSubmission(db, topic.UUID, userUUID, false)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -284,7 +284,7 @@ func loadDetail(db *gorm.DB, topic model.Topic, userID uuid.UUID) (Detail, error
 		return Detail{Topic: topic}, nil
 	}
 	files := make([]model.File, 0)
-	if err := db.Where("submission_uuid = ? AND status = ?", submission.ID, model.FileAttached).
+	if err := db.Where("submission_uuid = ? AND status = ?", submission.UUID, model.FileAttached).
 		Order("field_uuid, position, created_at, uuid").Find(&files).Error; err != nil {
 		return Detail{}, fmt.Errorf("list submission files: %w", err)
 	}
@@ -298,7 +298,7 @@ func validateFileReferences(db *gorm.DB, input UpsertInput, existing *model.Subm
 	}
 	ids := make([]uuid.UUID, 0, len(references))
 	for _, reference := range references {
-		ids = append(ids, reference.ID)
+		ids = append(ids, reference.UUID)
 	}
 	sort.Slice(ids, func(left, right int) bool { return ids[left].String() < ids[right].String() })
 
@@ -307,28 +307,28 @@ func validateFileReferences(db *gorm.DB, input UpsertInput, existing *model.Subm
 		Where("uuid IN ?", ids).Order("uuid").Find(&files).Error; err != nil {
 		return nil, fmt.Errorf("lock submitted files: %w", err)
 	}
-	byID := make(map[uuid.UUID]model.File, len(files))
+	byUUID := make(map[uuid.UUID]model.File, len(files))
 	for _, file := range files {
-		byID[file.ID] = file
+		byUUID[file.UUID] = file
 	}
 
 	violations := make([]FieldViolation, 0)
 	seen := make(map[uuid.UUID]string, len(references))
 	for _, reference := range references {
-		if firstPath, duplicate := seen[reference.ID]; duplicate {
-			violations = append(violations, fieldViolation(reference.FieldID, reference.Path, "file is already used at "+firstPath))
+		if firstPath, duplicate := seen[reference.UUID]; duplicate {
+			violations = append(violations, fieldViolation(reference.FieldUUID, reference.Path, "file is already used at "+firstPath))
 			continue
 		}
-		seen[reference.ID] = reference.Path
-		file, exists := byID[reference.ID]
-		if !exists || file.UploadedByID != input.UserID || file.TopicID != input.TopicID || file.FieldID != reference.FieldID {
-			violations = append(violations, fieldViolation(reference.FieldID, reference.Path, "file is unavailable for this field"))
+		seen[reference.UUID] = reference.Path
+		file, exists := byUUID[reference.UUID]
+		if !exists || file.UploadedByUUID != input.UserUUID || file.TopicUUID != input.TopicUUID || file.FieldUUID != reference.FieldUUID {
+			violations = append(violations, fieldViolation(reference.FieldUUID, reference.Path, "file is unavailable for this field"))
 			continue
 		}
-		validStaged := file.Status == model.FileStaged && file.SubmissionID == nil
-		validAttached := existing != nil && file.Status == model.FileAttached && file.SubmissionID != nil && *file.SubmissionID == existing.ID
+		validStaged := file.Status == model.FileStaged && file.SubmissionUUID == nil
+		validAttached := existing != nil && file.Status == model.FileAttached && file.SubmissionUUID != nil && *file.SubmissionUUID == existing.UUID
 		if !validStaged && !validAttached {
-			violations = append(violations, fieldViolation(reference.FieldID, reference.Path, "file is unavailable for this submission"))
+			violations = append(violations, fieldViolation(reference.FieldUUID, reference.Path, "file is unavailable for this submission"))
 		}
 	}
 	return violations, nil
@@ -344,7 +344,7 @@ func preserveHiddenValues(existing *model.Submission, activeFields []model.Topic
 	}
 	active := make(map[string]struct{}, len(activeFields))
 	for _, field := range activeFields {
-		active[field.ID.String()] = struct{}{}
+		active[field.UUID.String()] = struct{}{}
 	}
 	for key, value := range previous {
 		if _, isActive := active[key]; !isActive {
@@ -357,26 +357,26 @@ func preserveHiddenValues(existing *model.Submission, activeFields []model.Topic
 func (s *Service) reconcileFiles(ctx context.Context, db *gorm.DB, submission *model.Submission, activeFields []model.TopicField, references []fileReference) error {
 	currentFiles := make([]model.File, 0)
 	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("submission_uuid = ? AND status = ?", submission.ID, model.FileAttached).
+		Where("submission_uuid = ? AND status = ?", submission.UUID, model.FileAttached).
 		Order("uuid").Find(&currentFiles).Error; err != nil {
 		return fmt.Errorf("lock attached submission files: %w", err)
 	}
 	requested := make(map[uuid.UUID]fileReference, len(references))
 	for _, reference := range references {
-		requested[reference.ID] = reference
+		requested[reference.UUID] = reference
 	}
 	active := make(map[uuid.UUID]struct{}, len(activeFields))
 	for _, field := range activeFields {
-		active[field.ID] = struct{}{}
+		active[field.UUID] = struct{}{}
 	}
 
 	// เก็บไฟล์ของช่องที่ถูกซ่อนไว้เพื่อรักษาประวัติ แต่ลบ object ของช่องปัจจุบัน
 	// ที่ผู้ใช้เอาออกจากคำตอบฉบับแก้ไขแล้ว.
 	for _, file := range currentFiles {
-		if _, fieldIsActive := active[file.FieldID]; !fieldIsActive {
+		if _, fieldIsActive := active[file.FieldUUID]; !fieldIsActive {
 			continue
 		}
-		if _, keep := requested[file.ID]; keep {
+		if _, keep := requested[file.UUID]; keep {
 			continue
 		}
 		if s.store == nil {
@@ -385,16 +385,16 @@ func (s *Service) reconcileFiles(ctx context.Context, db *gorm.DB, submission *m
 		if err := s.store.Trash(ctx, file.ObjectKey); err != nil {
 			return err
 		}
-		if err := db.Model(&model.File{}).Where("uuid = ?", file.ID).
+		if err := db.Model(&model.File{}).Where("uuid = ?", file.UUID).
 			Update("status", model.FileTrashed).Error; err != nil {
 			return fmt.Errorf("mark removed submission file trashed: %w", err)
 		}
 	}
 
 	for _, reference := range references {
-		if err := db.Model(&model.File{}).Where("uuid = ?", reference.ID).
+		if err := db.Model(&model.File{}).Where("uuid = ?", reference.UUID).
 			Updates(map[string]any{
-				"submission_uuid": submission.ID,
+				"submission_uuid": submission.UUID,
 				"status":          model.FileAttached,
 				"position":        reference.Position,
 			}).Error; err != nil {

@@ -32,10 +32,10 @@ func TestLastActiveAdminAndAuditRollback(t *testing.T) {
 	db := testutil.PostgreSQL(t)
 	user := createUser(t, db, "only-admin", true)
 	service := admin.NewUserService(db)
-	ctx := audit.WithActor(context.Background(), user.ID, "Administrator")
+	ctx := audit.WithActor(context.Background(), user.UUID, "Administrator")
 	no := false
 	for _, input := range []admin.UpdateUserInput{{IsAdmin: &no}, {IsActive: &no}, {IsAdmin: &no, IsActive: &no}} {
-		if _, err := service.UpdateUser(ctx, user.ID, input); !errors.Is(err, admin.ErrLastActiveAdmin) {
+		if _, err := service.UpdateUser(ctx, user.UUID, input); !errors.Is(err, admin.ErrLastActiveAdmin) {
 			t.Fatalf("remove last admin: %v", err)
 		}
 	}
@@ -45,10 +45,10 @@ func TestLastActiveAdminAndAuditRollback(t *testing.T) {
 		t.Fatal("rejected updates must not create success audit entries")
 	}
 	dormant := createUser(t, db, "inactive-admin", true)
-	if _, err := service.UpdateUser(context.Background(), dormant.ID, admin.UpdateUserInput{IsActive: &no}); err != nil {
+	if _, err := service.UpdateUser(context.Background(), dormant.UUID, admin.UpdateUserInput{IsActive: &no}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.UpdateUser(ctx, user.ID, admin.UpdateUserInput{IsAdmin: &no}); !errors.Is(err, admin.ErrLastActiveAdmin) {
+	if _, err := service.UpdateUser(ctx, user.UUID, admin.UpdateUserInput{IsAdmin: &no}); !errors.Is(err, admin.ErrLastActiveAdmin) {
 		t.Fatalf("inactive admin must not count as remaining: %v", err)
 	}
 
@@ -57,11 +57,11 @@ func TestLastActiveAdminAndAuditRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "Changed"
-	if _, err := service.UpdateUser(ctx, user.ID, admin.UpdateUserInput{FirstName: &name}); err == nil {
+	if _, err := service.UpdateUser(ctx, user.UUID, admin.UpdateUserInput{FirstName: &name}); err == nil {
 		t.Fatal("expected audit failure")
 	}
 	var unchanged model.User
-	if err := db.First(&unchanged, "uuid = ?", user.ID).Error; err != nil {
+	if err := db.First(&unchanged, "uuid = ?", user.UUID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if unchanged.FirstName != user.FirstName {
@@ -72,14 +72,14 @@ func TestLastActiveAdminAndAuditRollback(t *testing.T) {
 	}
 
 	createUser(t, db, "second-admin", true)
-	if _, err := service.UpdateUser(ctx, user.ID, admin.UpdateUserInput{IsAdmin: &no}); err != nil {
+	if _, err := service.UpdateUser(ctx, user.UUID, admin.UpdateUserInput{IsAdmin: &no}); err != nil {
 		t.Fatalf("remove admin when another is active: %v", err)
 	}
-	page, err := admin.NewInsightsService(db).ListAuditLogs(ctx, admin.AuditFilter{Action: "user.updated", ActorID: &user.ID})
+	page, err := admin.NewInsightsService(db).ListAuditLogs(ctx, admin.AuditFilter{Action: "user.updated", ActorUUID: &user.UUID})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("audit filter: %+v, %v", page, err)
 	}
-	if page.Items[0].ActorName != "Administrator" || page.Items[0].TargetID == nil || *page.Items[0].TargetID != user.ID {
+	if page.Items[0].ActorName != "Administrator" || page.Items[0].TargetUUID == nil || *page.Items[0].TargetUUID != user.UUID {
 		t.Fatal("audit actor/target missing")
 	}
 	if !strings.Contains(string(page.Items[0].Metadata), `"is_admin": false`) {
@@ -107,7 +107,7 @@ func testConcurrentAdminRemoval(t *testing.T, deactivate bool) {
 	no := false
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, id := range []uuid.UUID{first.ID, second.ID} {
+	for _, id := range []uuid.UUID{first.UUID, second.UUID} {
 		go func(id uuid.UUID) {
 			<-start
 			input := admin.UpdateUserInput{IsAdmin: &no}
@@ -156,7 +156,7 @@ func TestAuditMigrationPreservesExistingAccounts(t *testing.T) {
 		}
 	}
 	var existing model.User
-	if err := db.First(&existing, "uuid = ?", user.ID).Error; err != nil {
+	if err := db.First(&existing, "uuid = ?", user.UUID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if existing.PasswordHash != user.PasswordHash || !existing.IsAdmin {
@@ -176,10 +176,10 @@ func TestAuditMigrationPreservesExistingAccounts(t *testing.T) {
 func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 	db := testutil.PostgreSQL(t)
 	owner := createUser(t, db, "admin", true)
-	ctx := audit.WithActor(context.Background(), owner.ID, "Admin")
+	ctx := audit.WithActor(context.Background(), owner.UUID, "Admin")
 	users := admin.NewUserService(db)
 	member := createUser(t, db, "teacher", false)
-	if err := users.ResetPassword(ctx, member.ID, "replacement-secret"); err != nil {
+	if err := users.ResetPassword(ctx, member.UUID, "replacement-secret"); err != nil {
 		t.Fatal(err)
 	}
 	csv := "คำนำหน้า,ชื่อ,นามสกุล,username,รหัสผ่านเริ่มต้น\nนาย,Imported,User,imported-user,import-secret\n"
@@ -187,7 +187,7 @@ func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	org := admin.NewOrganizationService(db)
-	if _, err := org.SetDivisionHead(ctx, "aca", member.ID); err != nil {
+	if _, err := org.SetDivisionHead(ctx, "aca", member.UUID); err != nil {
 		t.Fatal(err)
 	}
 	year, err := org.CreateAcademicYear(ctx, admin.CreateAcademicYearInput{Year: 2800})
@@ -202,7 +202,7 @@ func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	topics := topic.NewService(db)
-	created, err := topics.Create(ctx, topic.CreateInput{DivisionID: division.ID, CreatedByID: owner.ID,
+	created, err := topics.Create(ctx, topic.CreateInput{DivisionUUID: division.UUID, CreatedByUUID: owner.UUID,
 		Title: "Confidential title", DueDate: "2099-12-31", IsSecret: true,
 		Fields: []topic.FieldInput{{Type: model.FieldFile, Label: "Secret field", Required: true}},
 	})
@@ -210,22 +210,22 @@ func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	title := "Another secret"
-	if _, err := topics.Update(ctx, created.ID, topic.UpdateInput{Title: &title}); err != nil {
+	if _, err := topics.Update(ctx, created.UUID, topic.UpdateInput{Title: &title}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := topics.SetOpen(ctx, created.ID, false); err != nil {
+	if _, err := topics.SetOpen(ctx, created.UUID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := topics.SetOpen(ctx, created.ID, false); err != nil {
+	if _, err := topics.SetOpen(ctx, created.UUID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := topics.SetOpen(ctx, created.ID, true); err != nil {
+	if _, err := topics.SetOpen(ctx, created.UUID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := topics.Delete(ctx, created.ID); err != nil {
+	if err := topics.Delete(ctx, created.UUID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := admin.NewInsightsService(db).ListAuditLogs(ctx, admin.AuditFilter{TargetID: &created.ID})
+	page, err := admin.NewInsightsService(db).ListAuditLogs(ctx, admin.AuditFilter{TargetUUID: &created.UUID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 		t.Fatalf("topic history after deletion: %d, want 5", len(page.Items))
 	}
 	for _, event := range page.Items {
-		if event.ActorID == nil || *event.ActorID != owner.ID {
+		if event.ActorUUID == nil || *event.ActorUUID != owner.UUID {
 			t.Fatal("missing verified actor")
 		}
 		if strings.Contains(string(event.Metadata), "secret") || strings.Contains(string(event.Metadata), "Confidential") {
@@ -249,10 +249,10 @@ func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, event := range page.Items {
-			if seen[event.ID] {
+			if seen[event.UUID] {
 				t.Fatal("duplicate cursor result")
 			}
-			seen[event.ID] = true
+			seen[event.UUID] = true
 			if strings.Contains(string(event.Metadata), "secret") || strings.Contains(string(event.Metadata), "password_hash") {
 				t.Fatal("credential leaked into audit metadata")
 			}
@@ -266,19 +266,19 @@ func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 		t.Fatalf("audit events=%d want 12", len(seen))
 	}
 	no := false
-	if _, err := users.UpdateUser(ctx, member.ID, admin.UpdateUserInput{IsActive: &no}); err != nil {
+	if _, err := users.UpdateUser(ctx, member.UUID, admin.UpdateUserInput{IsActive: &no}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Insert live and trashed file metadata under a separate open topic.
-	created, err = topics.Create(ctx, topic.CreateInput{DivisionID: division.ID, CreatedByID: owner.ID,
+	created, err = topics.Create(ctx, topic.CreateInput{DivisionUUID: division.UUID, CreatedByUUID: owner.UUID,
 		Title: "Files", DueDate: "2099-12-31", Fields: []topic.FieldInput{{Type: model.FieldFile, Label: "File"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, status := range []string{model.FileStaged, model.FileAttached, model.FileTrashed} {
-		file := model.File{TopicID: created.ID, FieldID: created.Fields[0].ID, UploadedByID: owner.ID,
+		file := model.File{TopicUUID: created.UUID, FieldUUID: created.Fields[0].UUID, UploadedByUUID: owner.UUID,
 			ObjectKey: uuid.NewString(), OriginalName: "file.txt", MimeType: "text/plain", SizeBytes: 123, Status: status}
 		if err := db.Create(&file).Error; err != nil {
 			t.Fatal(err)

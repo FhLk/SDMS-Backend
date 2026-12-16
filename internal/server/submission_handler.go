@@ -31,20 +31,20 @@ type upsertSubmissionRequest struct {
 }
 
 type pendingSubmissionResponse struct {
-	ID           uuid.UUID                 `json:"topic_id"`
-	Division     divisionResponse          `json:"division"`
-	AcademicYear topicAcademicYearResponse `json:"academic_year"`
-	Semester     int16                     `json:"semester"`
-	Title        string                    `json:"title"`
-	DueDate      string                    `json:"due_date"`
-	IsSecret     bool                      `json:"is_secret"`
-	Status       string                    `json:"status"`
-	CreatedByID  uuid.UUID                 `json:"created_by_id"`
+	UUID          uuid.UUID                 `json:"uuid"`
+	Division      divisionResponse          `json:"division"`
+	AcademicYear  topicAcademicYearResponse `json:"academic_year"`
+	Semester      int16                     `json:"semester"`
+	Title         string                    `json:"title"`
+	DueDate       string                    `json:"due_date"`
+	IsSecret      bool                      `json:"is_secret"`
+	Status        string                    `json:"status"`
+	CreatedByUUID uuid.UUID                 `json:"created_by_uuid"`
 }
 
 type submissionFileResponse struct {
-	ID           uuid.UUID `json:"file_id"`
-	FieldID      uuid.UUID `json:"field_id"`
+	UUID         uuid.UUID `json:"uuid"`
+	FieldUUID    uuid.UUID `json:"field_uuid"`
 	OriginalName string    `json:"original_name"`
 	MimeType     string    `json:"mime_type"`
 	SizeBytes    int64     `json:"size_bytes"`
@@ -52,7 +52,7 @@ type submissionFileResponse struct {
 }
 
 type mySubmissionItemResponse struct {
-	ID          uuid.UUID                `json:"submission_id"`
+	UUID        uuid.UUID                `json:"uuid"`
 	Values      json.RawMessage          `json:"values"`
 	Files       []submissionFileResponse `json:"files"`
 	Status      string                   `json:"status"`
@@ -74,7 +74,7 @@ func (h submissionHandler) listPending(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	items, err := h.service.ListPending(c.Context(), profile.User.ID)
+	items, err := h.service.ListPending(c.Context(), profile.User.UUID)
 	if err != nil {
 		return mapSubmissionError(err)
 	}
@@ -94,11 +94,11 @@ func (h submissionHandler) getMine(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	topicID, err := parseTopicID(c)
+	topicUUID, err := parseTopicUUID(c)
 	if err != nil {
 		return err
 	}
-	detail, err := h.service.GetMine(c.Context(), topicID, profile.User.ID)
+	detail, err := h.service.GetMine(c.Context(), topicUUID, profile.User.UUID)
 	if err != nil {
 		return mapSubmissionError(err)
 	}
@@ -118,7 +118,7 @@ func (h submissionHandler) upsert(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	topicID, err := parseTopicID(c)
+	topicUUID, err := parseTopicUUID(c)
 	if err != nil {
 		return err
 	}
@@ -127,9 +127,9 @@ func (h submissionHandler) upsert(c fiber.Ctx) error {
 		return apperror.Wrap(fiber.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", err)
 	}
 	detail, err := h.service.Upsert(c.Context(), submission.UpsertInput{
-		TopicID: topicID,
-		UserID:  profile.User.ID,
-		Values:  request.Values,
+		TopicUUID: topicUUID,
+		UserUUID:  profile.User.UUID,
+		Values:    request.Values,
 	})
 	if err != nil {
 		return mapSubmissionError(err)
@@ -167,23 +167,23 @@ func mapSubmissionError(err error) error {
 
 func newPendingSubmissionResponse(item submission.PendingItem) pendingSubmissionResponse {
 	return pendingSubmissionResponse{
-		ID: item.Topic.ID,
+		UUID: item.Topic.UUID,
 		Division: divisionResponse{
-			ID:        item.Topic.Division.ID,
+			UUID:      item.Topic.Division.UUID,
 			Code:      item.Topic.Division.Code,
 			Name:      item.Topic.Division.Name,
 			ShortName: item.Topic.Division.ShortName,
 		},
 		AcademicYear: topicAcademicYearResponse{
-			ID:   item.Topic.AcademicYear.ID,
+			UUID: item.Topic.AcademicYear.UUID,
 			Year: item.Topic.AcademicYear.Year,
 		},
-		Semester:    item.Topic.Semester,
-		Title:       item.Topic.Title,
-		DueDate:     item.Topic.DueDate.Format("2006-01-02"),
-		IsSecret:    item.Topic.IsSecret,
-		Status:      item.Status,
-		CreatedByID: item.Topic.CreatedByID,
+		Semester:      item.Topic.Semester,
+		Title:         item.Topic.Title,
+		DueDate:       item.Topic.DueDate.Format("2006-01-02"),
+		IsSecret:      item.Topic.IsSecret,
+		Status:        item.Status,
+		CreatedByUUID: item.Topic.CreatedByUUID,
 	}
 }
 
@@ -205,7 +205,7 @@ func newMySubmissionResponse(detail submission.Detail) (mySubmissionResponse, er
 		status = *detail.Status
 	}
 	response.Submission = &mySubmissionItemResponse{
-		ID:          detail.Submission.ID,
+		UUID:        detail.Submission.UUID,
 		Values:      json.RawMessage(detail.Submission.Values),
 		Files:       files,
 		Status:      status,

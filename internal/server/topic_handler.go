@@ -31,12 +31,12 @@ type topicHandler struct {
 }
 
 type createTopicRequest struct {
-	DivisionID  uuid.UUID                 `json:"division_id"`
-	Title       string                    `json:"title"`
-	DueDate     string                    `json:"due_date"`
-	IsSecret    bool                      `json:"is_secret"`
-	Fields      []createTopicFieldRequest `json:"fields"`
-	AssigneeIDs *[]uuid.UUID              `json:"assignee_ids"`
+	DivisionUUID  uuid.UUID                 `json:"division_uuid"`
+	Title         string                    `json:"title"`
+	DueDate       string                    `json:"due_date"`
+	IsSecret      bool                      `json:"is_secret"`
+	Fields        []createTopicFieldRequest `json:"fields"`
+	AssigneeUUIDs *[]uuid.UUID              `json:"assignee_uuids"`
 }
 
 type createTopicFieldRequest struct {
@@ -48,12 +48,12 @@ type createTopicFieldRequest struct {
 }
 
 type topicAcademicYearResponse struct {
-	ID   uuid.UUID `json:"academic_year_id"`
+	UUID uuid.UUID `json:"uuid"`
 	Year int16     `json:"year"`
 }
 
 type topicFieldResponse struct {
-	ID       uuid.UUID `json:"field_id"`
+	UUID     uuid.UUID `json:"uuid"`
 	Position int16     `json:"position"`
 	Type     string    `json:"type"`
 	Label    string    `json:"label"`
@@ -62,7 +62,7 @@ type topicFieldResponse struct {
 }
 
 type topicResponse struct {
-	ID            uuid.UUID                 `json:"topic_id"`
+	UUID          uuid.UUID                 `json:"uuid"`
 	Division      divisionResponse          `json:"division"`
 	AcademicYear  topicAcademicYearResponse `json:"academic_year"`
 	Semester      int16                     `json:"semester"`
@@ -70,16 +70,16 @@ type topicResponse struct {
 	DueDate       string                    `json:"due_date"`
 	IsOpen        bool                      `json:"is_open"`
 	IsSecret      bool                      `json:"is_secret"`
-	CreatedByID   uuid.UUID                 `json:"created_by_id"`
+	CreatedByUUID uuid.UUID                 `json:"created_by_uuid"`
 	Fields        []topicFieldResponse      `json:"fields"`
 	AssigneeCount int                       `json:"assignee_count"`
-	AssigneeIDs   []uuid.UUID               `json:"assignee_ids,omitempty"`
+	AssigneeUUIDs []uuid.UUID               `json:"assignee_uuids,omitempty"`
 	ClosedAt      *time.Time                `json:"closed_at"`
 	CreatedAt     time.Time                 `json:"created_at"`
 	UpdatedAt     time.Time                 `json:"updated_at"`
 }
 
-// create ตรวจสิทธิ์จาก profile ที่ middleware ยืนยันแล้ว โดยใช้ division_id
+// create ตรวจสิทธิ์จาก profile ที่ middleware ยืนยันแล้ว โดยใช้ division_uuid
 // จาก request กับ policy กลาง ก่อนส่งข้อมูลที่ผ่าน boundary ไปยัง service.
 func (h topicHandler) create(c fiber.Ctx) error {
 	if h.service == nil {
@@ -90,15 +90,15 @@ func (h topicHandler) create(c fiber.Ctx) error {
 	if err := c.Bind().Body(&request); err != nil {
 		return apperror.Wrap(fiber.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", err)
 	}
-	if request.DivisionID == uuid.Nil {
-		return mapTopicError(&admin.ValidationError{Field: "division_id", Message: "division UUID is required"})
+	if request.DivisionUUID == uuid.Nil {
+		return mapTopicError(&admin.ValidationError{Field: "division_uuid", Message: "division UUID is required"})
 	}
 
 	profile, ok := authenticatedProfile(c)
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	if !authorization.CanManageTopic(profile, request.DivisionID) {
+	if !authorization.CanManageTopic(profile, request.DivisionUUID) {
 		return apperror.New(fiber.StatusForbidden, "FORBIDDEN", "You do not have permission to perform this action")
 	}
 
@@ -118,13 +118,13 @@ func (h topicHandler) create(c fiber.Ctx) error {
 	}
 
 	created, err := h.service.Create(c.Context(), topic.CreateInput{
-		DivisionID:  request.DivisionID,
-		CreatedByID: profile.User.ID,
-		Title:       request.Title,
-		DueDate:     request.DueDate,
-		IsSecret:    request.IsSecret,
-		Fields:      fields,
-		AssigneeIDs: request.AssigneeIDs,
+		DivisionUUID:  request.DivisionUUID,
+		CreatedByUUID: profile.User.UUID,
+		Title:         request.Title,
+		DueDate:       request.DueDate,
+		IsSecret:      request.IsSecret,
+		Fields:        fields,
+		AssigneeUUIDs: request.AssigneeUUIDs,
 	})
 	if err != nil {
 		return mapTopicError(err)
@@ -178,7 +178,7 @@ func newManagedTopicResponse(value model.Topic) (topicResponse, error) {
 	return buildTopicResponse(value, true)
 }
 
-func buildTopicResponse(value model.Topic, includeAssigneeIDs bool) (topicResponse, error) {
+func buildTopicResponse(value model.Topic, includeAssigneeUUIDs bool) (topicResponse, error) {
 	fields := make([]topicFieldResponse, 0, len(value.Fields))
 	for _, field := range value.Fields {
 		options := make([]string, 0)
@@ -188,7 +188,7 @@ func buildTopicResponse(value model.Topic, includeAssigneeIDs bool) (topicRespon
 			}
 		}
 		fields = append(fields, topicFieldResponse{
-			ID:       field.ID,
+			UUID:     field.UUID,
 			Position: field.Position,
 			Type:     field.Type,
 			Label:    field.Label,
@@ -196,27 +196,27 @@ func buildTopicResponse(value model.Topic, includeAssigneeIDs bool) (topicRespon
 			Options:  options,
 		})
 	}
-	var assigneeIDs []uuid.UUID
-	if includeAssigneeIDs {
-		assigneeIDs = make([]uuid.UUID, 0, len(value.Assignees))
+	var assigneeUUIDs []uuid.UUID
+	if includeAssigneeUUIDs {
+		assigneeUUIDs = make([]uuid.UUID, 0, len(value.Assignees))
 		for _, assignee := range value.Assignees {
-			assigneeIDs = append(assigneeIDs, assignee.UserID)
+			assigneeUUIDs = append(assigneeUUIDs, assignee.UserUUID)
 		}
-		sort.Slice(assigneeIDs, func(left, right int) bool {
-			return assigneeIDs[left].String() < assigneeIDs[right].String()
+		sort.Slice(assigneeUUIDs, func(left, right int) bool {
+			return assigneeUUIDs[left].String() < assigneeUUIDs[right].String()
 		})
 	}
 
 	return topicResponse{
-		ID: value.ID,
+		UUID: value.UUID,
 		Division: divisionResponse{
-			ID:        value.Division.ID,
+			UUID:      value.Division.UUID,
 			Code:      value.Division.Code,
 			Name:      value.Division.Name,
 			ShortName: value.Division.ShortName,
 		},
 		AcademicYear: topicAcademicYearResponse{
-			ID:   value.AcademicYear.ID,
+			UUID: value.AcademicYear.UUID,
 			Year: value.AcademicYear.Year,
 		},
 		Semester:      value.Semester,
@@ -224,10 +224,10 @@ func buildTopicResponse(value model.Topic, includeAssigneeIDs bool) (topicRespon
 		DueDate:       value.DueDate.Format("2006-01-02"),
 		IsOpen:        value.IsOpen,
 		IsSecret:      value.IsSecret,
-		CreatedByID:   value.CreatedByID,
+		CreatedByUUID: value.CreatedByUUID,
 		Fields:        fields,
 		AssigneeCount: len(value.Assignees),
-		AssigneeIDs:   assigneeIDs,
+		AssigneeUUIDs: assigneeUUIDs,
 		ClosedAt:      value.ClosedAt,
 		CreatedAt:     value.CreatedAt,
 		UpdatedAt:     value.UpdatedAt,

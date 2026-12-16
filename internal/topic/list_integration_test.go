@@ -60,27 +60,27 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 	service.now = func() time.Time {
 		return time.Date(2026, time.October, 13, 12, 0, 0, 0, topicBangkokLocation)
 	}
-	assigneeIDs := []uuid.UUID{users[0].ID, users[1].ID, users[2].ID}
+	assigneeUUIDs := []uuid.UUID{users[0].UUID, users[1].UUID, users[2].UUID}
 	topics := []model.Topic{
-		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 submitted "+suffix, "2026-10-10"),
-		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 late "+suffix, "2026-10-11"),
-		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 overdue "+suffix, "2026-10-12"),
-		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 pending "+suffix, "2026-10-14"),
-		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 closed "+suffix, "2026-10-09"),
+		createListIntegrationTopic(t, service, division.UUID, users[0].UUID, assigneeUUIDs, "BE-10 submitted "+suffix, "2026-10-10"),
+		createListIntegrationTopic(t, service, division.UUID, users[0].UUID, assigneeUUIDs, "BE-10 late "+suffix, "2026-10-11"),
+		createListIntegrationTopic(t, service, division.UUID, users[0].UUID, assigneeUUIDs, "BE-10 overdue "+suffix, "2026-10-12"),
+		createListIntegrationTopic(t, service, division.UUID, users[0].UUID, assigneeUUIDs, "BE-10 pending "+suffix, "2026-10-14"),
+		createListIntegrationTopic(t, service, division.UUID, users[0].UUID, assigneeUUIDs, "BE-10 closed "+suffix, "2026-10-09"),
 	}
-	if _, err := service.SetOpen(context.Background(), topics[4].ID, false); err != nil {
+	if _, err := service.SetOpen(context.Background(), topics[4].UUID, false); err != nil {
 		t.Fatalf("close topic: %v", err)
 	}
 	submissions := []model.Submission{
 		{
-			TopicID:     topics[0].ID,
-			UserID:      users[1].ID,
+			TopicUUID:   topics[0].UUID,
+			UserUUID:    users[1].UUID,
 			Values:      datatypes.JSON([]byte(`{}`)),
 			SubmittedAt: time.Date(2026, time.October, 10, 16, 59, 0, 0, time.UTC),
 		},
 		{
-			TopicID:     topics[1].ID,
-			UserID:      users[1].ID,
+			TopicUUID:   topics[1].UUID,
+			UserUUID:    users[1].UUID,
 			Values:      datatypes.JSON([]byte(`{}`)),
 			SubmittedAt: time.Date(2026, time.October, 11, 17, 0, 0, 0, time.UTC),
 		},
@@ -99,11 +99,11 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 		}
 	}
 
-	result, err := service.ListDivisionTopics(context.Background(), division.Code, nil, users[1].ID)
+	result, err := service.ListDivisionTopics(context.Background(), division.Code, nil, users[1].UUID)
 	if err != nil {
 		t.Fatalf("ListDivisionTopics() error = %v", err)
 	}
-	if result.Division.ID != division.ID || result.AcademicYear.ID != currentYear.ID {
+	if result.Division.UUID != division.UUID || result.AcademicYear.UUID != currentYear.UUID {
 		t.Fatalf("division/year = %+v / %+v", result.Division, result.AcademicYear)
 	}
 	if len(result.Topics) != len(topics) {
@@ -111,8 +111,8 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 	}
 	wantStatuses := []string{StatusSubmitted, StatusLate, StatusOverdue, StatusPending, StatusNotSubmitted}
 	for index, item := range result.Topics {
-		if item.ID != topics[index].ID {
-			t.Fatalf("topic %d UUID = %s, want %s", index, item.ID, topics[index].ID)
+		if item.UUID != topics[index].UUID {
+			t.Fatalf("topic %d UUID = %s, want %s", index, item.UUID, topics[index].UUID)
 		}
 		if item.AssigneeCount != 3 {
 			t.Fatalf("topic %d assignee_count = %d, want selected snapshot size 3", index, item.AssigneeCount)
@@ -133,7 +133,7 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 	}
 
 	// ผู้บริหารเลือกเป็นผู้ต้องส่งได้เหมือนบัญชีที่เปิดใช้งานอื่น.
-	executiveResult, err := service.ListDivisionTopics(context.Background(), division.Code, &currentYear.Year, users[2].ID)
+	executiveResult, err := service.ListDivisionTopics(context.Background(), division.Code, &currentYear.Year, users[2].UUID)
 	if err != nil {
 		t.Fatalf("ListDivisionTopics(executive) error = %v", err)
 	}
@@ -146,33 +146,33 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 		}
 	}
 
-	_, err = service.ListDivisionTopics(context.Background(), "missing", nil, users[1].ID)
+	_, err = service.ListDivisionTopics(context.Background(), "missing", nil, users[1].UUID)
 	if !errors.Is(err, admin.ErrDivisionNotFound) {
 		t.Fatalf("missing division error = %v, want ErrDivisionNotFound", err)
 	}
 	invalidYear := int16(2300)
-	_, err = service.ListDivisionTopics(context.Background(), division.Code, &invalidYear, users[1].ID)
+	_, err = service.ListDivisionTopics(context.Background(), division.Code, &invalidYear, users[1].UUID)
 	var validationErr *admin.ValidationError
 	if !errors.As(err, &validationErr) || validationErr.Field != "year" {
 		t.Fatalf("invalid year error = %v, want year ValidationError", err)
 	}
 
 	missingYear := findUnusedAcademicYear(t, tx)
-	_, err = service.ListDivisionTopics(context.Background(), division.Code, &missingYear, users[1].ID)
+	_, err = service.ListDivisionTopics(context.Background(), division.Code, &missingYear, users[1].UUID)
 	if !errors.Is(err, ErrTopicAcademicYearNotFound) {
 		t.Fatalf("missing year error = %v, want ErrTopicAcademicYearNotFound", err)
 	}
 }
 
-func createListIntegrationTopic(t *testing.T, service *Service, divisionID, creatorID uuid.UUID, assigneeIDs []uuid.UUID, title, dueDate string) model.Topic {
+func createListIntegrationTopic(t *testing.T, service *Service, divisionUUID, creatorUUID uuid.UUID, assigneeUUIDs []uuid.UUID, title, dueDate string) model.Topic {
 	t.Helper()
 	created, err := service.Create(context.Background(), CreateInput{
-		DivisionID:  divisionID,
-		CreatedByID: creatorID,
-		Title:       title,
-		DueDate:     dueDate,
-		Fields:      []FieldInput{{Type: model.FieldText, Label: "รายละเอียด"}},
-		AssigneeIDs: &assigneeIDs,
+		DivisionUUID:  divisionUUID,
+		CreatedByUUID: creatorUUID,
+		Title:         title,
+		DueDate:       dueDate,
+		Fields:        []FieldInput{{Type: model.FieldText, Label: "รายละเอียด"}},
+		AssigneeUUIDs: &assigneeUUIDs,
 	})
 	if err != nil {
 		t.Fatalf("Create(%q) error = %v", title, err)

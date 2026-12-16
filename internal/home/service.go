@@ -41,7 +41,7 @@ type Counts struct {
 }
 
 type PendingTopic struct {
-	ID           uuid.UUID `gorm:"column:uuid"`
+	UUID         uuid.UUID
 	Title        string
 	Division     model.Division
 	AcademicYear int16
@@ -52,8 +52,8 @@ type PendingTopic struct {
 }
 
 type RecentSubmission struct {
-	ID           uuid.UUID `gorm:"column:uuid"`
-	TopicID      uuid.UUID `gorm:"column:topic_uuid"`
+	UUID         uuid.UUID
+	TopicUUID    uuid.UUID
 	Title        string
 	Division     model.Division
 	AcademicYear int16
@@ -103,24 +103,24 @@ func NewService(db *gorm.DB) *Service {
 }
 
 type assignmentRow struct {
-	TopicID          uuid.UUID `gorm:"column:topic_uuid"`
+	TopicUUID        uuid.UUID
 	Title            string
 	DueDate          time.Time
 	IsSecret         bool
 	Semester         int16
-	DivisionID       uuid.UUID `gorm:"column:division_uuid"`
+	DivisionUUID     uuid.UUID
 	DivisionCode     string
 	DivisionName     string
 	DivisionShort    string
 	DivisionOrder    int16
 	AcademicYear     int16
-	SubmissionID     *uuid.UUID `gorm:"column:submission_uuid"`
+	SubmissionUUID   *uuid.UUID
 	SubmittedAt      *time.Time
 	SubmissionUpdate *time.Time
 }
 
 type aggregateRow struct {
-	DivisionID     uuid.UUID `gorm:"column:division_uuid"`
+	DivisionUUID   uuid.UUID
 	TopicCount     int64
 	RequiredCount  int64
 	SubmittedCount int64
@@ -131,7 +131,7 @@ type aggregateRow struct {
 // Get อ่านข้อมูลทุกส่วนใน read-only repeatable-read transaction เพื่อให้ตัวเลข
 // รายการค้าง และรายการส่งล่าสุดอ้างอิง snapshot ฐานข้อมูลชุดเดียวกัน.
 func (s *Service) Get(ctx context.Context, profile auth.Profile) (Dashboard, error) {
-	if profile.User.ID == uuid.Nil {
+	if profile.User.UUID == uuid.Nil {
 		return Dashboard{}, ErrInvalidProfile
 	}
 
@@ -142,7 +142,7 @@ func (s *Service) Get(ctx context.Context, profile auth.Profile) (Dashboard, err
 		if err != nil {
 			return err
 		}
-		assignments, err := listAssignments(tx, profile.User.ID)
+		assignments, err := listAssignments(tx, profile.User.UUID)
 		if err != nil {
 			return err
 		}
@@ -151,7 +151,7 @@ func (s *Service) Get(ctx context.Context, profile auth.Profile) (Dashboard, err
 		if profile.User.IsExec || len(profile.HeadDivisions) > 0 {
 			visible := make([]model.Division, 0, len(divisions))
 			for _, division := range divisions {
-				if authorization.CanViewDivisionStats(profile, division.ID) {
+				if authorization.CanViewDivisionStats(profile, division.UUID) {
 					visible = append(visible, division)
 				}
 			}
@@ -179,7 +179,7 @@ func (s *Service) Get(ctx context.Context, profile auth.Profile) (Dashboard, err
 // DivisionStats คืนสถิติของฝ่ายเดียวและใช้ policy กลางป้องกันหัวหน้าฝ่ายอื่น
 // รวมถึงแอดมินที่ไม่มีบทบาทด้านเนื้อหาจากการดูข้อมูล aggregate ของฝ่ายนั้น.
 func (s *Service) DivisionStats(ctx context.Context, divisionCode string, profile auth.Profile) (DivisionStatistics, error) {
-	if profile.User.ID == uuid.Nil {
+	if profile.User.UUID == uuid.Nil {
 		return DivisionStatistics{}, ErrInvalidProfile
 	}
 	divisionCode = strings.ToLower(strings.TrimSpace(divisionCode))
@@ -197,11 +197,11 @@ func (s *Service) DivisionStats(ctx context.Context, divisionCode string, profil
 		if query.RowsAffected == 0 {
 			return ErrDivisionNotFound
 		}
-		if !authorization.CanViewDivisionStats(profile, division.ID) {
+		if !authorization.CanViewDivisionStats(profile, division.UUID) {
 			return ErrForbidden
 		}
 
-		counts, err := aggregateDivision(tx, division.ID, s.currentTime())
+		counts, err := aggregateDivision(tx, division.UUID, s.currentTime())
 		if err != nil {
 			return err
 		}
@@ -222,7 +222,7 @@ func listDivisions(db *gorm.DB) ([]model.Division, error) {
 	return divisions, nil
 }
 
-func listAssignments(db *gorm.DB, userID uuid.UUID) ([]assignmentRow, error) {
+func listAssignments(db *gorm.DB, userUUID uuid.UUID) ([]assignmentRow, error) {
 	rows := make([]assignmentRow, 0)
 	err := db.Table("topic_assignees AS assigned").
 		Select(`
@@ -246,7 +246,7 @@ func listAssignments(db *gorm.DB, userID uuid.UUID) ([]assignmentRow, error) {
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = assigned.topic_uuid AND submissions.user_uuid = assigned.user_uuid").
 		Joins("JOIN accounts ON accounts.uuid = assigned.user_uuid").
 		Where("NOT accounts.is_admin OR submissions.uuid IS NOT NULL").
-		Where("assigned.user_uuid = ?", userID).
+		Where("assigned.user_uuid = ?", userUUID).
 		Order("topics.due_date, topics.created_at, topics.uuid").
 		Scan(&rows).Error
 	if err != nil {
@@ -263,20 +263,20 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 	}
 	divisionIndexes := make(map[uuid.UUID]int, len(personal.Divisions))
 	for index, summary := range personal.Divisions {
-		divisionIndexes[summary.Division.ID] = index
+		divisionIndexes[summary.Division.UUID] = index
 	}
 
 	for _, row := range rows {
 		personal.Counts.TopicCount++
 		personal.Counts.RequiredCount++
-		divisionIndex, exists := divisionIndexes[row.DivisionID]
+		divisionIndex, exists := divisionIndexes[row.DivisionUUID]
 		if exists {
 			personal.Divisions[divisionIndex].Counts.TopicCount++
 			personal.Divisions[divisionIndex].Counts.RequiredCount++
 		}
 
 		division := divisionFromAssignment(row)
-		if row.SubmissionID != nil && row.SubmittedAt != nil {
+		if row.SubmissionUUID != nil && row.SubmittedAt != nil {
 			status := submittedStatus(*row.SubmittedAt, row.DueDate)
 			personal.Counts.SubmittedCount++
 			if exists {
@@ -287,8 +287,8 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 				updatedAt = *row.SubmissionUpdate
 			}
 			personal.RecentSubmissions = append(personal.RecentSubmissions, RecentSubmission{
-				ID:           *row.SubmissionID,
-				TopicID:      row.TopicID,
+				UUID:         *row.SubmissionUUID,
+				TopicUUID:    row.TopicUUID,
 				Title:        row.Title,
 				Division:     division,
 				AcademicYear: row.AcademicYear,
@@ -318,7 +318,7 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 			}
 		}
 		personal.PendingTopics = append(personal.PendingTopics, PendingTopic{
-			ID:           row.TopicID,
+			UUID:         row.TopicUUID,
 			Title:        row.Title,
 			Division:     division,
 			AcademicYear: row.AcademicYear,
@@ -333,7 +333,7 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 		if !personal.RecentSubmissions[left].SubmittedAt.Equal(personal.RecentSubmissions[right].SubmittedAt) {
 			return personal.RecentSubmissions[left].SubmittedAt.After(personal.RecentSubmissions[right].SubmittedAt)
 		}
-		return personal.RecentSubmissions[left].ID.String() > personal.RecentSubmissions[right].ID.String()
+		return personal.RecentSubmissions[left].UUID.String() > personal.RecentSubmissions[right].UUID.String()
 	})
 	if len(personal.RecentSubmissions) > 5 {
 		personal.RecentSubmissions = personal.RecentSubmissions[:5]
@@ -344,7 +344,7 @@ func buildPersonal(rows []assignmentRow, divisions []model.Division, now time.Ti
 func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Time) ([]DivisionSummary, error) {
 	ids := make([]uuid.UUID, 0, len(divisions))
 	for _, division := range divisions {
-		ids = append(ids, division.ID)
+		ids = append(ids, division.UUID)
 	}
 	rows := make([]aggregateRow, 0)
 	today := now.In(bangkokLocation).Format("2006-01-02")
@@ -368,16 +368,16 @@ func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Tim
 
 	byDivision := make(map[uuid.UUID]Counts, len(rows))
 	for _, row := range rows {
-		byDivision[row.DivisionID] = countsFromAggregate(row)
+		byDivision[row.DivisionUUID] = countsFromAggregate(row)
 	}
 	summaries := zeroDivisionSummaries(divisions)
 	for index := range summaries {
-		summaries[index].Counts = byDivision[summaries[index].Division.ID]
+		summaries[index].Counts = byDivision[summaries[index].Division.UUID]
 	}
 	return summaries, nil
 }
 
-func aggregateDivision(db *gorm.DB, divisionID uuid.UUID, now time.Time) (Counts, error) {
+func aggregateDivision(db *gorm.DB, divisionUUID uuid.UUID, now time.Time) (Counts, error) {
 	today := now.In(bangkokLocation).Format("2006-01-02")
 	var row aggregateRow
 	err := db.Table("topics").
@@ -387,10 +387,10 @@ func aggregateDivision(db *gorm.DB, divisionID uuid.UUID, now time.Time) (Counts
 			COUNT(assigned.uuid) AS required_count,
 			COUNT(submissions.uuid) AS submitted_count,
 			COUNT(assigned.uuid) FILTER (WHERE submissions.uuid IS NULL AND topics.due_date >= ?) AS pending_count,
-			COUNT(assigned.uuid) FILTER (WHERE submissions.uuid IS NULL AND topics.due_date < ?) AS overdue_count`, divisionID, today, today).
+			COUNT(assigned.uuid) FILTER (WHERE submissions.uuid IS NULL AND topics.due_date < ?) AS overdue_count`, divisionUUID, today, today).
 		Joins("LEFT JOIN topic_assignees AS assigned ON assigned.topic_uuid = topics.uuid").
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = assigned.topic_uuid AND submissions.user_uuid = assigned.user_uuid").
-		Where("topics.division_uuid = ? AND topics.is_open = ?", divisionID, true).
+		Where("topics.division_uuid = ? AND topics.is_open = ?", divisionUUID, true).
 		Scan(&row).Error
 	if err != nil {
 		return Counts{}, fmt.Errorf("aggregate one division statistics: %w", err)
@@ -430,7 +430,7 @@ func countsFromAggregate(row aggregateRow) Counts {
 
 func divisionFromAssignment(row assignmentRow) model.Division {
 	return model.Division{
-		IDModel:   model.IDModel{ID: row.DivisionID},
+		UUIDModel: model.UUIDModel{UUID: row.DivisionUUID},
 		Code:      row.DivisionCode,
 		Name:      row.DivisionName,
 		ShortName: row.DivisionShort,

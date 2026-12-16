@@ -17,7 +17,7 @@ func TestListDivisionsRequiresAuthenticationAndReturnsData(t *testing.T) {
 		listDivisions: func(context.Context) ([]model.Division, error) {
 			called = true
 			return []model.Division{{
-				IDModel:   model.IDModel{ID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60001")},
+				UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60001")},
 				Code:      "aca",
 				Name:      "ฝ่ายบริหารวิชาการ",
 				ShortName: "วิชาการ",
@@ -54,29 +54,29 @@ func TestListDivisionsRequiresAuthenticationAndReturnsData(t *testing.T) {
 func TestListDivisionTopicsUsesSessionUserAndOptionalYear(t *testing.T) {
 	status := topic.StatusPending
 	var receivedYear *int16
-	var receivedUserID uuid.UUID
+	var receivedUserUUID uuid.UUID
 	service := fakeTopicService{
-		listDivisionTopics: func(_ context.Context, code string, year *int16, userID uuid.UUID) (topic.DivisionTopics, error) {
+		listDivisionTopics: func(_ context.Context, code string, year *int16, userUUID uuid.UUID) (topic.DivisionTopics, error) {
 			if code != "aca" {
 				t.Fatalf("code = %q, want aca", code)
 			}
 			receivedYear = year
-			receivedUserID = userID
+			receivedUserUUID = userUUID
 			return topic.DivisionTopics{
 				Division: model.Division{
-					IDModel:   model.IDModel{ID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60002")},
+					UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60002")},
 					Code:      "aca",
 					Name:      "ฝ่ายบริหารวิชาการ",
 					ShortName: "วิชาการ",
 					SortOrder: 1,
 				},
 				AcademicYear: model.AcademicYear{
-					IDModel:   model.IDModel{ID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60003")},
+					UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60003")},
 					Year:      2569,
 					IsCurrent: true,
 				},
 				Topics: []topic.ListItem{{
-					ID:             uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60004"),
+					UUID:           uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb60004"),
 					Semester:       1,
 					Title:          "หัวข้อทดสอบ",
 					DueDate:        time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC),
@@ -96,8 +96,8 @@ func TestListDivisionTopicsUsesSessionUserAndOptionalYear(t *testing.T) {
 		t.Fatalf("app.Test(current year) error = %v", err)
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || receivedYear != nil || receivedUserID == uuid.Nil {
-		t.Fatalf("status = %d, year = %v, user = %s", res.StatusCode, receivedYear, receivedUserID)
+	if res.StatusCode != http.StatusOK || receivedYear != nil || receivedUserUUID == uuid.Nil {
+		t.Fatalf("status = %d, year = %v, user = %s", res.StatusCode, receivedYear, receivedUserUUID)
 	}
 	var response divisionTopicsResponse
 	decodeSuccessData(t, res, &response)

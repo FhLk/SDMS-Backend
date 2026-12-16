@@ -57,7 +57,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	if err := tx.Create(&users).Error; err != nil {
 		t.Fatalf("create users: %v", err)
 	}
-	if err := tx.Model(&divisions[0]).Update("head_user_uuid", users[1].ID).Error; err != nil {
+	if err := tx.Model(&divisions[0]).Update("head_user_uuid", users[1].UUID).Error; err != nil {
 		t.Fatalf("set division head: %v", err)
 	}
 	var activeAccountCount int64
@@ -68,11 +68,11 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	service := NewService(tx)
 	title := "BE-08 " + suffix
 	created, err := service.Create(context.Background(), CreateInput{
-		DivisionID:  divisions[0].ID,
-		CreatedByID: users[0].ID,
-		Title:       " " + title + " ",
-		DueDate:     "2026-10-31",
-		IsSecret:    true,
+		DivisionUUID:  divisions[0].UUID,
+		CreatedByUUID: users[0].UUID,
+		Title:         " " + title + " ",
+		DueDate:       "2026-10-31",
+		IsSecret:      true,
 		Fields: []FieldInput{
 			{Position: 6, Type: model.FieldFile, Label: "หลักฐาน", Required: true},
 			{Position: 1, Type: model.FieldText, Label: "ชื่อกิจกรรม", Required: true},
@@ -85,11 +85,11 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if created.ID == uuid.Nil || created.Title != title || !created.IsOpen || !created.IsSecret {
+	if created.UUID == uuid.Nil || created.Title != title || !created.IsOpen || !created.IsSecret {
 		t.Fatalf("created topic = %+v", created)
 	}
-	if created.AcademicYearID != currentYear.ID || created.Semester != currentYear.CurrentSemester {
-		t.Fatalf("period = year %s semester %d, want %s semester %d", created.AcademicYearID, created.Semester, currentYear.ID, currentYear.CurrentSemester)
+	if created.AcademicYearUUID != currentYear.UUID || created.Semester != currentYear.CurrentSemester {
+		t.Fatalf("period = year %s semester %d, want %s semester %d", created.AcademicYearUUID, created.Semester, currentYear.UUID, currentYear.CurrentSemester)
 	}
 	if len(created.Fields) != 6 {
 		t.Fatalf("fields = %d, want 6", len(created.Fields))
@@ -103,62 +103,62 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("assignees = %d, want all %d active accounts", len(created.Assignees), activeAccountCount)
 	}
 
-	assertTopicRelatedCount(t, tx, &model.TopicField{}, "topic_uuid = ?", 6, created.ID)
-	assertTopicRelatedCount(t, tx, &model.TopicField{}, "topic_uuid = ? AND required = ?", 2, created.ID, false)
-	assertTopicRelatedCount(t, tx, &model.TopicAssignee{}, "topic_uuid = ?", activeAccountCount, created.ID)
-	var assigneeIDs []uuid.UUID
+	assertTopicRelatedCount(t, tx, &model.TopicField{}, "topic_uuid = ?", 6, created.UUID)
+	assertTopicRelatedCount(t, tx, &model.TopicField{}, "topic_uuid = ? AND required = ?", 2, created.UUID, false)
+	assertTopicRelatedCount(t, tx, &model.TopicAssignee{}, "topic_uuid = ?", activeAccountCount, created.UUID)
+	var assigneeUUIDs []uuid.UUID
 	if err := tx.Model(&model.TopicAssignee{}).
-		Where("topic_uuid = ?", created.ID).
+		Where("topic_uuid = ?", created.UUID).
 		Order("user_uuid").
-		Pluck("user_uuid", &assigneeIDs).Error; err != nil {
+		Pluck("user_uuid", &assigneeUUIDs).Error; err != nil {
 		t.Fatalf("list assignee UUIDs: %v", err)
 	}
 	wantAssignees := map[uuid.UUID]bool{
-		users[1].ID: false,
-		users[2].ID: false,
-		users[4].ID: false,
+		users[1].UUID: false,
+		users[2].UUID: false,
+		users[4].UUID: false,
 	}
-	for _, userID := range assigneeIDs {
-		if userID == users[0].ID {
+	for _, userUUID := range assigneeUUIDs {
+		if userUUID == users[0].UUID {
 			t.Fatal("administrator must not be assigned automatically")
 		}
-		if _, expected := wantAssignees[userID]; expected {
-			wantAssignees[userID] = true
+		if _, expected := wantAssignees[userUUID]; expected {
+			wantAssignees[userUUID] = true
 		}
 	}
-	for userID, found := range wantAssignees {
+	for userUUID, found := range wantAssignees {
 		if !found {
-			t.Errorf("active account %s is missing from assignees: %v", userID, assigneeIDs)
+			t.Errorf("active account %s is missing from assignees: %v", userUUID, assigneeUUIDs)
 		}
 	}
 
 	// เมื่อระบุรายชื่อเอง ต้องสร้าง assignment เฉพาะคนที่เลือกและปฏิเสธคนที่ไม่เข้าเงื่อนไข.
-	selectedAssignees := []uuid.UUID{users[2].ID}
+	selectedAssignees := []uuid.UUID{users[2].UUID}
 	selectedTitle := title + " selected assignee"
 	selectedTopic, err := service.Create(context.Background(), CreateInput{
-		DivisionID:  divisions[0].ID,
-		CreatedByID: users[0].ID,
-		Title:       selectedTitle,
-		DueDate:     "2026-10-31",
-		Fields:      []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
-		AssigneeIDs: &selectedAssignees,
+		DivisionUUID:  divisions[0].UUID,
+		CreatedByUUID: users[0].UUID,
+		Title:         selectedTitle,
+		DueDate:       "2026-10-31",
+		Fields:        []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
+		AssigneeUUIDs: &selectedAssignees,
 	})
 	if err != nil {
 		t.Fatalf("Create(selected assignee) error = %v", err)
 	}
-	if len(selectedTopic.Assignees) != 1 || selectedTopic.Assignees[0].UserID != users[2].ID {
+	if len(selectedTopic.Assignees) != 1 || selectedTopic.Assignees[0].UserUUID != users[2].UUID {
 		t.Fatalf("selected assignees = %+v", selectedTopic.Assignees)
 	}
 
-	ineligibleAssignees := []uuid.UUID{users[3].ID}
+	ineligibleAssignees := []uuid.UUID{users[3].UUID}
 	ineligibleTitle := title + " ineligible assignee"
 	_, err = service.Create(context.Background(), CreateInput{
-		DivisionID:  divisions[0].ID,
-		CreatedByID: users[0].ID,
-		Title:       ineligibleTitle,
-		DueDate:     "2026-10-31",
-		Fields:      []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
-		AssigneeIDs: &ineligibleAssignees,
+		DivisionUUID:  divisions[0].UUID,
+		CreatedByUUID: users[0].UUID,
+		Title:         ineligibleTitle,
+		DueDate:       "2026-10-31",
+		Fields:        []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
+		AssigneeUUIDs: &ineligibleAssignees,
 	})
 	var assigneeValidationErr *admin.ValidationError
 	if !errors.As(err, &assigneeValidationErr) || assigneeValidationErr.Field != "assignee_uuids[0]" {
@@ -169,10 +169,10 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	// validation ต้องเกิดก่อนเริ่มเขียน จึงไม่มีหัวข้อค้างเมื่อ choice มีตัวเลือกไม่ครบ.
 	invalidTitle := title + " invalid"
 	_, err = service.Create(context.Background(), CreateInput{
-		DivisionID:  divisions[0].ID,
-		CreatedByID: users[0].ID,
-		Title:       invalidTitle,
-		DueDate:     "2026-10-31",
+		DivisionUUID:  divisions[0].UUID,
+		CreatedByUUID: users[0].UUID,
+		Title:         invalidTitle,
+		DueDate:       "2026-10-31",
 		Fields: []FieldInput{{
 			Type: model.FieldChoice, Label: "ตัวเลือกไม่ครบ", Options: []string{"ข้อเดียว"},
 		}},
@@ -195,11 +195,11 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	}
 	emptyTitle := title + " empty division"
 	emptyDivisionTopic, err := service.Create(context.Background(), CreateInput{
-		DivisionID:  emptyDivision.ID,
-		CreatedByID: users[0].ID,
-		Title:       emptyTitle,
-		DueDate:     "2026-10-31",
-		Fields:      []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
+		DivisionUUID:  emptyDivision.UUID,
+		CreatedByUUID: users[0].UUID,
+		Title:         emptyTitle,
+		DueDate:       "2026-10-31",
+		Fields:        []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
 	})
 	if err != nil {
 		t.Fatalf("Create(new division) error = %v", err)
@@ -216,11 +216,11 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	}
 	noYearTitle := title + " no year"
 	_, err = service.Create(context.Background(), CreateInput{
-		DivisionID:  divisions[0].ID,
-		CreatedByID: users[0].ID,
-		Title:       noYearTitle,
-		DueDate:     "2026-10-31",
-		Fields:      []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
+		DivisionUUID:  divisions[0].UUID,
+		CreatedByUUID: users[0].UUID,
+		Title:         noYearTitle,
+		DueDate:       "2026-10-31",
+		Fields:        []FieldInput{{Type: model.FieldText, Label: "ข้อความ"}},
 	})
 	if !errors.Is(err, ErrCurrentAcademicYearNotSet) {
 		t.Fatalf("Create(no current year) error = %v, want ErrCurrentAcademicYearNotSet", err)
@@ -268,19 +268,19 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	service := NewService(tx)
-	initialAssignees := []uuid.UUID{creator.ID, secondAssignee.ID}
+	initialAssignees := []uuid.UUID{creator.UUID, secondAssignee.UUID}
 	created, err := service.Create(context.Background(), CreateInput{
-		DivisionID:  division.ID,
-		CreatedByID: creator.ID,
-		Title:       "BE-09 " + suffix,
-		DueDate:     "2026-10-31",
-		IsSecret:    true,
+		DivisionUUID:  division.UUID,
+		CreatedByUUID: creator.UUID,
+		Title:         "BE-09 " + suffix,
+		DueDate:       "2026-10-31",
+		IsSecret:      true,
 		Fields: []FieldInput{
 			{Position: 1, Type: model.FieldText, Label: "ช่องที่มีคำตอบ", Required: true},
 			{Position: 2, Type: model.FieldNum, Label: "ช่องที่ยังไม่มีคำตอบ", Required: false},
 			{Position: 3, Type: model.FieldChoice, Label: "ช่องที่เก็บไว้", Required: true, Options: []string{"หนึ่ง", "สอง"}},
 		},
-		AssigneeIDs: &initialAssignees,
+		AssigneeUUIDs: &initialAssignees,
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -288,44 +288,44 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	answeredField := created.Fields[0]
 	unusedField := created.Fields[1]
 	retainedField := created.Fields[2]
-	values := datatypes.JSON([]byte(fmt.Sprintf(`{"%s":"มีคำตอบแล้ว"}`, answeredField.ID)))
+	values := datatypes.JSON([]byte(fmt.Sprintf(`{"%s":"มีคำตอบแล้ว"}`, answeredField.UUID)))
 	if err := tx.Create(&model.Submission{
-		TopicID:     created.ID,
-		UserID:      creator.ID,
+		TopicUUID:   created.UUID,
+		UserUUID:    creator.UUID,
 		Values:      values,
 		SubmittedAt: time.Now().UTC(),
 	}).Error; err != nil {
 		t.Fatalf("create submission: %v", err)
 	}
 
-	onlySecondAssignee := []uuid.UUID{secondAssignee.ID}
-	_, err = service.Update(context.Background(), created.ID, UpdateInput{AssigneeIDs: &onlySecondAssignee})
+	onlySecondAssignee := []uuid.UUID{secondAssignee.UUID}
+	_, err = service.Update(context.Background(), created.UUID, UpdateInput{AssigneeUUIDs: &onlySecondAssignee})
 	if !errors.Is(err, ErrAssigneeHasSubmission) {
 		t.Fatalf("Update(remove submitted assignee) error = %v, want ErrAssigneeHasSubmission", err)
 	}
-	assertTopicRelatedCount(t, tx, &model.TopicAssignee{}, "topic_uuid = ?", 2, created.ID)
+	assertTopicRelatedCount(t, tx, &model.TopicAssignee{}, "topic_uuid = ?", 2, created.UUID)
 
-	onlySubmittedAssignee := []uuid.UUID{creator.ID}
-	updatedAssignees, err := service.Update(context.Background(), created.ID, UpdateInput{AssigneeIDs: &onlySubmittedAssignee})
+	onlySubmittedAssignee := []uuid.UUID{creator.UUID}
+	updatedAssignees, err := service.Update(context.Background(), created.UUID, UpdateInput{AssigneeUUIDs: &onlySubmittedAssignee})
 	if err != nil {
 		t.Fatalf("Update(remove unsubmitted assignee) error = %v", err)
 	}
-	if len(updatedAssignees.Assignees) != 1 || updatedAssignees.Assignees[0].UserID != creator.ID {
+	if len(updatedAssignees.Assignees) != 1 || updatedAssignees.Assignees[0].UserUUID != creator.UUID {
 		t.Fatalf("updated assignees = %+v", updatedAssignees.Assignees)
 	}
 
 	// เมื่อมีผู้ส่งแล้ว แม้ช่องนั้นยังไม่มีค่า ก็ห้ามเปลี่ยนชนิดของช่องเดิมทั้งฟอร์ม.
 	typeChangedFields := []UpdateFieldInput{
-		{ID: answeredField.ID, Position: 1, Type: answeredField.Type, Label: answeredField.Label},
-		{ID: unusedField.ID, Position: 2, Type: model.FieldDate, Label: unusedField.Label},
-		{ID: retainedField.ID, Position: 3, Type: retainedField.Type, Label: retainedField.Label, Options: []string{"หนึ่ง", "สอง"}},
+		{UUID: answeredField.UUID, Position: 1, Type: answeredField.Type, Label: answeredField.Label},
+		{UUID: unusedField.UUID, Position: 2, Type: model.FieldDate, Label: unusedField.Label},
+		{UUID: retainedField.UUID, Position: 3, Type: retainedField.Type, Label: retainedField.Label, Options: []string{"หนึ่ง", "สอง"}},
 	}
-	_, err = service.Update(context.Background(), created.ID, UpdateInput{Fields: &typeChangedFields})
+	_, err = service.Update(context.Background(), created.UUID, UpdateInput{Fields: &typeChangedFields})
 	if !errors.Is(err, ErrFieldTypeLocked) {
 		t.Fatalf("Update(type change) error = %v, want ErrFieldTypeLocked", err)
 	}
 	var unchanged model.TopicField
-	if err := tx.Where("uuid = ?", unusedField.ID).First(&unchanged).Error; err != nil {
+	if err := tx.Where("uuid = ?", unusedField.UUID).First(&unchanged).Error; err != nil {
 		t.Fatalf("reload field after conflict: %v", err)
 	}
 	if unchanged.Type != model.FieldNum {
@@ -338,7 +338,7 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	required := false
 	updatedFields := []UpdateFieldInput{
 		{
-			ID:       retainedField.ID,
+			UUID:     retainedField.UUID,
 			Position: 1,
 			Type:     model.FieldChoice,
 			Label:    "ช่องเดิมที่แก้ชื่อ",
@@ -351,7 +351,7 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 			Required: &required,
 		},
 	}
-	updated, err := service.Update(context.Background(), created.ID, UpdateInput{
+	updated, err := service.Update(context.Background(), created.UUID, UpdateInput{
 		Title:    &updatedTitle,
 		DueDate:  &updatedDueDate,
 		IsSecret: &isSecret,
@@ -363,20 +363,20 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	if updated.Title != updatedTitle || updated.DueDate.Format(dateLayout) != updatedDueDate || updated.IsSecret {
 		t.Fatalf("updated topic = %+v", updated)
 	}
-	if len(updated.Fields) != 2 || updated.Fields[0].ID != retainedField.ID || updated.Fields[1].Type != model.FieldFile || updated.Fields[1].Required {
+	if len(updated.Fields) != 2 || updated.Fields[0].UUID != retainedField.UUID || updated.Fields[1].Type != model.FieldFile || updated.Fields[1].Required {
 		t.Fatalf("updated fields = %+v", updated.Fields)
 	}
 
 	var hiddenAnswered model.TopicField
-	if err := tx.Where("uuid = ?", answeredField.ID).First(&hiddenAnswered).Error; err != nil {
+	if err := tx.Where("uuid = ?", answeredField.UUID).First(&hiddenAnswered).Error; err != nil {
 		t.Fatalf("find answered field: %v", err)
 	}
 	if hiddenAnswered.HiddenAt == nil {
 		t.Fatal("answered field was deleted instead of hidden")
 	}
-	assertTopicRelatedCount(t, tx, &model.TopicField{}, "uuid = ?", 0, unusedField.ID)
+	assertTopicRelatedCount(t, tx, &model.TopicField{}, "uuid = ?", 0, unusedField.UUID)
 
-	closed, err := service.SetOpen(context.Background(), created.ID, false)
+	closed, err := service.SetOpen(context.Background(), created.UUID, false)
 	if err != nil {
 		t.Fatalf("SetOpen(false) error = %v", err)
 	}
@@ -384,21 +384,21 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("closed topic = %+v", closed)
 	}
 	lastClosedAt := *closed.ClosedAt
-	closedAgain, err := service.SetOpen(context.Background(), created.ID, false)
+	closedAgain, err := service.SetOpen(context.Background(), created.UUID, false)
 	if err != nil {
 		t.Fatalf("SetOpen(false again) error = %v", err)
 	}
 	if closedAgain.ClosedAt == nil || !closedAgain.ClosedAt.Equal(lastClosedAt) || !closedAgain.UpdatedAt.Equal(closed.UpdatedAt) {
 		t.Fatalf("idempotent close changed timestamps: first=%+v second=%+v", closed, closedAgain)
 	}
-	reopened, err := service.SetOpen(context.Background(), created.ID, true)
+	reopened, err := service.SetOpen(context.Background(), created.UUID, true)
 	if err != nil {
 		t.Fatalf("SetOpen(true) error = %v", err)
 	}
 	if !reopened.IsOpen || reopened.ClosedAt == nil || !reopened.ClosedAt.Equal(lastClosedAt) {
 		t.Fatalf("reopened topic = %+v", reopened)
 	}
-	reopenedAgain, err := service.SetOpen(context.Background(), created.ID, true)
+	reopenedAgain, err := service.SetOpen(context.Background(), created.UUID, true)
 	if err != nil {
 		t.Fatalf("SetOpen(true again) error = %v", err)
 	}
@@ -406,25 +406,25 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("idempotent reopen changed updated_at: first=%s second=%s", reopened.UpdatedAt, reopenedAgain.UpdatedAt)
 	}
 
-	if err := service.Delete(context.Background(), created.ID); !errors.Is(err, ErrTopicHasSubmissions) {
+	if err := service.Delete(context.Background(), created.UUID); !errors.Is(err, ErrTopicHasSubmissions) {
 		t.Fatalf("Delete(topic with submission) error = %v, want ErrTopicHasSubmissions", err)
 	}
-	assertTopicRelatedCount(t, tx, &model.Topic{}, "uuid = ?", 1, created.ID)
+	assertTopicRelatedCount(t, tx, &model.Topic{}, "uuid = ?", 1, created.UUID)
 
 	deletable, err := service.Create(context.Background(), CreateInput{
-		DivisionID:  division.ID,
-		CreatedByID: creator.ID,
-		Title:       "BE-09 delete " + suffix,
-		DueDate:     "2026-10-31",
-		Fields:      []FieldInput{{Type: model.FieldText, Label: "ลบได้"}},
+		DivisionUUID:  division.UUID,
+		CreatedByUUID: creator.UUID,
+		Title:         "BE-09 delete " + suffix,
+		DueDate:       "2026-10-31",
+		Fields:        []FieldInput{{Type: model.FieldText, Label: "ลบได้"}},
 	})
 	if err != nil {
 		t.Fatalf("Create(deletable) error = %v", err)
 	}
-	if err := service.Delete(context.Background(), deletable.ID); err != nil {
+	if err := service.Delete(context.Background(), deletable.UUID); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
-	if _, err := service.Get(context.Background(), deletable.ID); !errors.Is(err, ErrTopicNotFound) {
+	if _, err := service.Get(context.Background(), deletable.UUID); !errors.Is(err, ErrTopicNotFound) {
 		t.Fatalf("Get(deleted topic) error = %v, want ErrTopicNotFound", err)
 	}
 }

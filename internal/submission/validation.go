@@ -28,9 +28,9 @@ const (
 // FieldViolation ระบุช่องและสาเหตุที่ทำให้ส่งคำตอบไม่ได้ เพื่อให้ frontend
 // แสดงข้อความใต้ช่องที่ผิดทั้งหมดได้จาก response รอบเดียว.
 type FieldViolation struct {
-	Field   string     `json:"field"`
-	FieldID *uuid.UUID `json:"field_id,omitempty" gorm:"column:field_uuid"`
-	Message string     `json:"message"`
+	Field     string     `json:"field"`
+	FieldUUID *uuid.UUID `json:"field_uuid,omitempty"`
+	Message   string     `json:"message"`
 }
 
 // ValidationError รวมข้อผิดพลาดรายช่องแทนการคืนเฉพาะข้อผิดพลาดแรก.
@@ -43,10 +43,10 @@ func (e *ValidationError) Error() string {
 }
 
 type fileReference struct {
-	ID       uuid.UUID `gorm:"column:uuid"`
-	FieldID  uuid.UUID `gorm:"column:field_uuid"`
-	Position int16
-	Path     string
+	UUID      uuid.UUID
+	FieldUUID uuid.UUID
+	Position  int16
+	Path      string
 }
 
 func normalizeSubmissionValues(values map[string]json.RawMessage, fields []model.TopicField) (map[string]json.RawMessage, []fileReference, []FieldViolation) {
@@ -55,7 +55,7 @@ func normalizeSubmissionValues(values map[string]json.RawMessage, fields []model
 	violations := make([]FieldViolation, 0)
 	active := make(map[string]model.TopicField, len(fields))
 	for _, field := range fields {
-		active[field.ID.String()] = field
+		active[field.UUID.String()] = field
 	}
 
 	// ตรวจ key ที่ไม่ใช่ช่องปัจจุบันแบบเรียงลำดับ เพื่อให้ผล validation คงที่ทุกครั้ง.
@@ -74,24 +74,24 @@ func normalizeSubmissionValues(values map[string]json.RawMessage, fields []model
 	}
 
 	for _, field := range fields {
-		key := field.ID.String()
+		key := field.UUID.String()
 		path := "values." + key
 		raw, exists := values[key]
 		if !exists || isJSONNull(raw) {
 			if field.Required {
-				violations = append(violations, fieldViolation(field.ID, path, "field is required"))
+				violations = append(violations, fieldViolation(field.UUID, path, "field is required"))
 			}
 			continue
 		}
 
 		value, files, message := normalizeFieldValue(field, raw, path)
 		if message != "" {
-			violations = append(violations, fieldViolation(field.ID, path, message))
+			violations = append(violations, fieldViolation(field.UUID, path, message))
 			continue
 		}
 		if value == nil {
 			if field.Required {
-				violations = append(violations, fieldViolation(field.ID, path, "field is required"))
+				violations = append(violations, fieldViolation(field.UUID, path, "field is required"))
 			}
 			continue
 		}
@@ -215,20 +215,20 @@ func normalizeFieldValue(field model.TopicField, raw json.RawMessage, path strin
 		canonical := make([]string, 0, len(values))
 		seen := make(map[uuid.UUID]struct{}, len(values))
 		for index, value := range values {
-			fileID, err := uuid.Parse(strings.TrimSpace(value))
-			if err != nil || fileID == uuid.Nil {
+			fileUUID, err := uuid.Parse(strings.TrimSpace(value))
+			if err != nil || fileUUID == uuid.Nil {
 				return nil, nil, fmt.Sprintf("file at index %d must be a valid UUID", index)
 			}
-			if _, duplicate := seen[fileID]; duplicate {
+			if _, duplicate := seen[fileUUID]; duplicate {
 				return nil, nil, fmt.Sprintf("file at index %d must not be duplicated", index)
 			}
-			seen[fileID] = struct{}{}
-			canonical = append(canonical, fileID.String())
+			seen[fileUUID] = struct{}{}
+			canonical = append(canonical, fileUUID.String())
 			files = append(files, fileReference{
-				ID:       fileID,
-				FieldID:  field.ID,
-				Position: int16(index),
-				Path:     fmt.Sprintf("%s[%d]", path, index),
+				UUID:      fileUUID,
+				FieldUUID: field.UUID,
+				Position:  int16(index),
+				Path:      fmt.Sprintf("%s[%d]", path, index),
 			})
 		}
 		return marshalNormalized(canonical), files, ""
@@ -238,9 +238,9 @@ func normalizeFieldValue(field model.TopicField, raw json.RawMessage, path strin
 	}
 }
 
-func fieldViolation(fieldID uuid.UUID, field, message string) FieldViolation {
-	value := fieldID
-	return FieldViolation{Field: field, FieldID: &value, Message: message}
+func fieldViolation(fieldUUID uuid.UUID, field, message string) FieldViolation {
+	value := fieldUUID
+	return FieldViolation{Field: field, FieldUUID: &value, Message: message}
 }
 
 func isJSONNull(value json.RawMessage) bool {

@@ -33,12 +33,12 @@ func (f fakePortfolioService) OpenArchive(ctx context.Context, input portfolio.A
 }
 
 func TestPortfolioListUsesAuthenticatedUserAndReturnsYearGroups(t *testing.T) {
-	userID := uuid.New()
-	submissionID := uuid.New()
-	fileID := uuid.New()
-	fieldID := uuid.New()
+	userUUID := uuid.New()
+	submissionUUID := uuid.New()
+	fileUUID := uuid.New()
+	fieldUUID := uuid.New()
 	division := model.Division{
-		IDModel:   model.IDModel{ID: uuid.New()},
+		UUIDModel: model.UUIDModel{UUID: uuid.New()},
 		Code:      "aca",
 		Name:      "ฝ่ายวิชาการ",
 		ShortName: "วิชาการ",
@@ -46,25 +46,25 @@ func TestPortfolioListUsesAuthenticatedUserAndReturnsYearGroups(t *testing.T) {
 	submittedAt := time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC)
 	service := fakePortfolioService{
 		list: func(_ context.Context, input portfolio.ListInput) (portfolio.Portfolio, error) {
-			if input.UserID != userID || input.Year == nil || *input.Year != 2569 || input.Query != "ภาษาไทย" {
+			if input.UserUUID != userUUID || input.Year == nil || *input.Year != 2569 || input.Query != "ภาษาไทย" {
 				t.Fatalf("List input = %+v", input)
 			}
 			return portfolio.Portfolio{Years: []portfolio.YearGroup{{
 				AcademicYear: 2569,
 				Submissions: []portfolio.Submission{{
-					ID: submissionID, TopicID: uuid.New(), TopicTitle: "รายงานภาษาไทย",
+					UUID: submissionUUID, TopicUUID: uuid.New(), TopicTitle: "รายงานภาษาไทย",
 					Division: division, Semester: 1, DueDate: time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC),
 					Values: json.RawMessage(`{"note":"ข้อมูล"}`), Status: portfolio.StatusSubmitted,
 					SubmittedAt: submittedAt, UpdatedAt: submittedAt,
 					Files: []portfolio.File{{
-						ID: fileID, FieldID: fieldID, OriginalName: "หลักฐาน.pdf",
+						UUID: fileUUID, FieldUUID: fieldUUID, OriginalName: "หลักฐาน.pdf",
 						MimeType: "application/pdf", SizeBytes: 7, CreatedAt: submittedAt,
 					}},
 				}},
 			}}}, nil
 		},
 	}
-	app := portfolioTestApp(service, userID)
+	app := portfolioTestApp(service, userUUID)
 	req := httptest.NewRequest(http.MethodGet, "/api/me/submissions?year=2569&q="+url.QueryEscape("ภาษาไทย"), nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "portfolio-session"})
 
@@ -82,17 +82,17 @@ func TestPortfolioListUsesAuthenticatedUserAndReturnsYearGroups(t *testing.T) {
 		t.Fatalf("response years = %+v", response.Years)
 	}
 	item := response.Years[0].Submissions[0]
-	if item.ID != submissionID || item.TopicTitle != "รายงานภาษาไทย" || len(item.Files) != 1 || item.Files[0].ID != fileID {
+	if item.UUID != submissionUUID || item.TopicTitle != "รายงานภาษาไทย" || len(item.Files) != 1 || item.Files[0].UUID != fileUUID {
 		t.Fatalf("submission response = %+v", item)
 	}
 }
 
 func TestPortfolioArchiveStreamsZIPWithDownloadHeaders(t *testing.T) {
-	userID := uuid.New()
+	userUUID := uuid.New()
 	content := []byte("zip-stream")
 	service := fakePortfolioService{
 		archive: func(_ context.Context, input portfolio.ArchiveInput) (portfolio.Archive, error) {
-			if input.UserID != userID || input.Year == nil || *input.Year != 2569 {
+			if input.UserUUID != userUUID || input.Year == nil || *input.Year != 2569 {
 				t.Fatalf("OpenArchive input = %+v", input)
 			}
 			return portfolio.Archive{
@@ -101,7 +101,7 @@ func TestPortfolioArchiveStreamsZIPWithDownloadHeaders(t *testing.T) {
 			}, nil
 		},
 	}
-	app := portfolioTestApp(service, userID)
+	app := portfolioTestApp(service, userUUID)
 	req := httptest.NewRequest(http.MethodGet, "/api/me/files.zip?year=2569", nil)
 	req.AddCookie(&http.Cookie{Name: "sdms_session", Value: "portfolio-session"})
 
@@ -160,13 +160,13 @@ func TestPortfolioRejectsInvalidYearBeforeCallingService(t *testing.T) {
 	assertErrorResponse(t, res, "VALIDATION_ERROR")
 }
 
-func portfolioTestApp(service portfolioService, userID uuid.UUID) *fiber.App {
+func portfolioTestApp(service portfolioService, userUUID uuid.UUID) *fiber.App {
 	authService := fakeAuthService{
 		currentUser: func(_ context.Context, token string) (auth.Profile, error) {
 			if token != "portfolio-session" {
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}
-			return auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}}, nil
+			return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}}, nil
 		},
 	}
 	return New(Dependencies{Auth: authService, AuthConfig: testAuthConfig(), Portfolio: service})

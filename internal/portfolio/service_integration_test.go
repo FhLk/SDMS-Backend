@@ -63,32 +63,32 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 	)
 
 	firstSubmission := createPortfolioSubmission(
-		t, tx, firstTopic.ID, owner.ID,
+		t, tx, firstTopic.UUID, owner.UUID,
 		`{"note":"ข้อความภาษาไทยสำหรับค้นหา"}`,
 		time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC),
 	)
 	secondSubmission := createPortfolioSubmission(
-		t, tx, secondTopic.ID, owner.ID,
+		t, tx, secondTopic.UUID, owner.UUID,
 		`{"note":"ข้อมูลปีอื่น"}`,
 		time.Date(2026, time.October, 11, 3, 0, 0, 0, time.UTC),
 	)
 	otherSubmission := createPortfolioSubmission(
-		t, tx, otherTopic.ID, other.ID,
+		t, tx, otherTopic.UUID, other.UUID,
 		`{"note":"ข้อความภาษาไทยสำหรับค้นหา"}`,
 		time.Date(2026, time.October, 10, 3, 0, 0, 0, time.UTC),
 	)
 
 	firstContent := []byte("first-owner-content")
 	secondContent := []byte("second-owner-content")
-	firstFile := createPortfolioFile(t, tx, firstTopic.ID, firstField.ID, owner.ID, &firstSubmission.ID,
+	firstFile := createPortfolioFile(t, tx, firstTopic.UUID, firstField.UUID, owner.UUID, &firstSubmission.UUID,
 		"be16/first", "หลักฐานภาษาไทย.pdf", model.FileAttached, int64(len(firstContent)))
-	secondFile := createPortfolioFile(t, tx, secondTopic.ID, secondField.ID, owner.ID, &secondSubmission.ID,
+	secondFile := createPortfolioFile(t, tx, secondTopic.UUID, secondField.UUID, owner.UUID, &secondSubmission.UUID,
 		"be16/second", "เอกสารปีอื่น.txt", model.FileAttached, int64(len(secondContent)))
-	_ = createPortfolioFile(t, tx, firstTopic.ID, firstField.ID, owner.ID, nil,
+	_ = createPortfolioFile(t, tx, firstTopic.UUID, firstField.UUID, owner.UUID, nil,
 		"be16/staged", "ไฟล์ที่ยังไม่ส่ง.txt", model.FileStaged, 10)
-	_ = createPortfolioFile(t, tx, firstTopic.ID, firstField.ID, owner.ID, &firstSubmission.ID,
+	_ = createPortfolioFile(t, tx, firstTopic.UUID, firstField.UUID, owner.UUID, &firstSubmission.UUID,
 		"be16/trashed", "ไฟล์ที่ลบแล้ว.txt", model.FileTrashed, 10)
-	_ = createPortfolioFile(t, tx, otherTopic.ID, otherField.ID, other.ID, &otherSubmission.ID,
+	_ = createPortfolioFile(t, tx, otherTopic.UUID, otherField.UUID, other.UUID, &otherSubmission.UUID,
 		"be16/other", "ไฟล์ของคนอื่น.txt", model.FileAttached, 10)
 
 	store := &trackingStore{objects: map[string][]byte{
@@ -99,7 +99,7 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 	service := NewService(tx, store)
 	ctx := context.Background()
 
-	all, err := service.List(ctx, ListInput{UserID: owner.ID})
+	all, err := service.List(ctx, ListInput{UserUUID: owner.UUID})
 	if err != nil {
 		t.Fatalf("List(all) error = %v", err)
 	}
@@ -109,26 +109,26 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 	if all.Years[0].AcademicYear < all.Years[1].AcademicYear {
 		t.Fatalf("year groups are not descending: %+v", all.Years)
 	}
-	firstItem := findPortfolioSubmission(t, all, firstSubmission.ID)
+	firstItem := findPortfolioSubmission(t, all, firstSubmission.UUID)
 	if firstItem.IsOpen {
 		t.Fatal("closed historic topic was returned as open")
 	}
 	if firstItem.Status != StatusLate {
 		t.Fatalf("first submission status = %q, want %q", firstItem.Status, StatusLate)
 	}
-	if len(firstItem.Files) != 1 || firstItem.Files[0].ID != firstFile.ID {
-		t.Fatalf("first submission files = %+v, want only attached file %s", firstItem.Files, firstFile.ID)
+	if len(firstItem.Files) != 1 || firstItem.Files[0].UUID != firstFile.UUID {
+		t.Fatalf("first submission files = %+v, want only attached file %s", firstItem.Files, firstFile.UUID)
 	}
-	secondItem := findPortfolioSubmission(t, all, secondSubmission.ID)
-	if len(secondItem.Files) != 1 || secondItem.Files[0].ID != secondFile.ID {
+	secondItem := findPortfolioSubmission(t, all, secondSubmission.UUID)
+	if len(secondItem.Files) != 1 || secondItem.Files[0].UUID != secondFile.UUID {
 		t.Fatalf("second submission files = %+v", secondItem.Files)
 	}
 
-	assertPortfolioSearch(t, service, owner.ID, "100%_ภาษาไทย", firstSubmission.ID)
-	assertPortfolioSearch(t, service, owner.ID, "ข้อความภาษาไทย", firstSubmission.ID)
-	assertPortfolioSearch(t, service, owner.ID, "หลักฐานภาษาไทย", firstSubmission.ID)
+	assertPortfolioSearch(t, service, owner.UUID, "100%_ภาษาไทย", firstSubmission.UUID)
+	assertPortfolioSearch(t, service, owner.UUID, "ข้อความภาษาไทย", firstSubmission.UUID)
+	assertPortfolioSearch(t, service, owner.UUID, "หลักฐานภาษาไทย", firstSubmission.UUID)
 
-	none, err := service.List(ctx, ListInput{UserID: owner.ID, Query: "ไม่มีข้อมูลนี้"})
+	none, err := service.List(ctx, ListInput{UserUUID: owner.UUID, Query: "ไม่มีข้อมูลนี้"})
 	if err != nil {
 		t.Fatalf("List(no match) error = %v", err)
 	}
@@ -136,7 +136,7 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("no-match years = %#v, want non-nil empty slice", none.Years)
 	}
 
-	filtered, err := service.List(ctx, ListInput{UserID: owner.ID, Year: &secondYear.Year})
+	filtered, err := service.List(ctx, ListInput{UserUUID: owner.UUID, Year: &secondYear.Year})
 	if err != nil {
 		t.Fatalf("List(year) error = %v", err)
 	}
@@ -144,7 +144,7 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("year-filtered portfolio = %+v", filtered)
 	}
 
-	allArchive, err := service.OpenArchive(ctx, ArchiveInput{UserID: owner.ID})
+	allArchive, err := service.OpenArchive(ctx, ArchiveInput{UserUUID: owner.UUID})
 	if err != nil {
 		t.Fatalf("OpenArchive(all) error = %v", err)
 	}
@@ -155,10 +155,10 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 	if len(allEntries) != 2 {
 		t.Fatalf("all archive entries = %v, want 2", mapKeys(allEntries))
 	}
-	assertArchiveContains(t, allEntries, firstFile.ID, firstContent)
-	assertArchiveContains(t, allEntries, secondFile.ID, secondContent)
+	assertArchiveContains(t, allEntries, firstFile.UUID, firstContent)
+	assertArchiveContains(t, allEntries, secondFile.UUID, secondContent)
 
-	yearArchive, err := service.OpenArchive(ctx, ArchiveInput{UserID: owner.ID, Year: &firstYear.Year})
+	yearArchive, err := service.OpenArchive(ctx, ArchiveInput{UserUUID: owner.UUID, Year: &firstYear.Year})
 	if err != nil {
 		t.Fatalf("OpenArchive(year) error = %v", err)
 	}
@@ -169,7 +169,7 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 	if len(yearEntries) != 1 {
 		t.Fatalf("year archive entries = %v, want 1", mapKeys(yearEntries))
 	}
-	assertArchiveContains(t, yearEntries, firstFile.ID, firstContent)
+	assertArchiveContains(t, yearEntries, firstFile.UUID, firstContent)
 
 	store.mu.Lock()
 	maxActive := store.maxActive
@@ -227,20 +227,20 @@ func createPortfolioTopic(
 		t.Fatalf("parse due date: %v", err)
 	}
 	topic := model.Topic{
-		DivisionID: division.ID, AcademicYearID: year.ID, Semester: 1,
-		Title: title, DueDate: due, IsOpen: true, CreatedByID: creator.ID,
+		DivisionUUID: division.UUID, AcademicYearUUID: year.UUID, Semester: 1,
+		Title: title, DueDate: due, IsOpen: true, CreatedByUUID: creator.UUID,
 	}
 	if err := db.Create(&topic).Error; err != nil {
 		t.Fatalf("create topic %q: %v", title, err)
 	}
 	if !open {
-		if err := db.Model(&model.Topic{}).Where("uuid = ?", topic.ID).Update("is_open", false).Error; err != nil {
+		if err := db.Model(&model.Topic{}).Where("uuid = ?", topic.UUID).Update("is_open", false).Error; err != nil {
 			t.Fatalf("close topic %q: %v", title, err)
 		}
 		topic.IsOpen = false
 	}
 	field := model.TopicField{
-		TopicID: topic.ID, Position: 1, Type: model.FieldFile,
+		TopicUUID: topic.UUID, Position: 1, Type: model.FieldFile,
 		Label: "ไฟล์หลักฐาน", Required: false, Options: datatypes.JSON(`[]`),
 	}
 	if err := db.Create(&field).Error; err != nil {
@@ -249,10 +249,10 @@ func createPortfolioTopic(
 	return topic, field
 }
 
-func createPortfolioSubmission(t *testing.T, db *gorm.DB, topicID, userID uuid.UUID, values string, submittedAt time.Time) model.Submission {
+func createPortfolioSubmission(t *testing.T, db *gorm.DB, topicUUID, userUUID uuid.UUID, values string, submittedAt time.Time) model.Submission {
 	t.Helper()
 	submission := model.Submission{
-		TopicID: topicID, UserID: userID, Values: datatypes.JSON(values),
+		TopicUUID: topicUUID, UserUUID: userUUID, Values: datatypes.JSON(values),
 		SubmittedAt: submittedAt, UpdatedAt: submittedAt,
 	}
 	if err := db.Create(&submission).Error; err != nil {
@@ -264,15 +264,15 @@ func createPortfolioSubmission(t *testing.T, db *gorm.DB, topicID, userID uuid.U
 func createPortfolioFile(
 	t *testing.T,
 	db *gorm.DB,
-	topicID, fieldID, uploadedByID uuid.UUID,
-	submissionID *uuid.UUID,
+	topicUUID, fieldUUID, uploadedByUUID uuid.UUID,
+	submissionUUID *uuid.UUID,
 	objectKey, originalName, status string,
 	size int64,
 ) model.File {
 	t.Helper()
 	file := model.File{
-		TopicID: topicID, FieldID: fieldID, SubmissionID: submissionID,
-		UploadedByID: uploadedByID, ObjectKey: objectKey, OriginalName: originalName,
+		TopicUUID: topicUUID, FieldUUID: fieldUUID, SubmissionUUID: submissionUUID,
+		UploadedByUUID: uploadedByUUID, ObjectKey: objectKey, OriginalName: originalName,
 		MimeType: "application/octet-stream", SizeBytes: size, Status: status,
 	}
 	if err := db.Create(&file).Error; err != nil {
@@ -281,27 +281,27 @@ func createPortfolioFile(
 	return file
 }
 
-func assertPortfolioSearch(t *testing.T, service *Service, userID uuid.UUID, query string, wantSubmission uuid.UUID) {
+func assertPortfolioSearch(t *testing.T, service *Service, userUUID uuid.UUID, query string, wantSubmission uuid.UUID) {
 	t.Helper()
-	result, err := service.List(context.Background(), ListInput{UserID: userID, Query: query})
+	result, err := service.List(context.Background(), ListInput{UserUUID: userUUID, Query: query})
 	if err != nil {
 		t.Fatalf("List(q=%q) error = %v", query, err)
 	}
-	if len(result.Years) != 1 || len(result.Years[0].Submissions) != 1 || result.Years[0].Submissions[0].ID != wantSubmission {
+	if len(result.Years) != 1 || len(result.Years[0].Submissions) != 1 || result.Years[0].Submissions[0].UUID != wantSubmission {
 		t.Fatalf("List(q=%q) = %+v, want submission %s", query, result, wantSubmission)
 	}
 }
 
-func findPortfolioSubmission(t *testing.T, portfolio Portfolio, submissionID uuid.UUID) Submission {
+func findPortfolioSubmission(t *testing.T, portfolio Portfolio, submissionUUID uuid.UUID) Submission {
 	t.Helper()
 	for _, year := range portfolio.Years {
 		for _, submission := range year.Submissions {
-			if submission.ID == submissionID {
+			if submission.UUID == submissionUUID {
 				return submission
 			}
 		}
 	}
-	t.Fatalf("submission %s not found in %+v", submissionID, portfolio)
+	t.Fatalf("submission %s not found in %+v", submissionUUID, portfolio)
 	return Submission{}
 }
 
@@ -334,17 +334,17 @@ func readPortfolioArchive(t *testing.T, content io.ReadCloser) map[string][]byte
 	return entries
 }
 
-func assertArchiveContains(t *testing.T, entries map[string][]byte, fileID uuid.UUID, want []byte) {
+func assertArchiveContains(t *testing.T, entries map[string][]byte, fileUUID uuid.UUID, want []byte) {
 	t.Helper()
 	for name, content := range entries {
-		if strings.Contains(name, fileID.String()+"_") {
+		if strings.Contains(name, fileUUID.String()+"_") {
 			if !bytes.Equal(content, want) {
 				t.Fatalf("entry %q content = %q, want %q", name, content, want)
 			}
 			return
 		}
 	}
-	t.Fatalf("archive does not contain file %s: %v", fileID, mapKeys(entries))
+	t.Fatalf("archive does not contain file %s: %v", fileUUID, mapKeys(entries))
 }
 
 func mapKeys(values map[string][]byte) []string {

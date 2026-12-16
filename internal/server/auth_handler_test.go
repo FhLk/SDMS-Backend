@@ -151,20 +151,20 @@ func TestMeReturnsIdentityRoleAndDivisions(t *testing.T) {
 			}
 			return auth.Profile{
 				User: model.User{
-					IDModel:   model.IDModel{ID: uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b0")},
+					UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b0")},
 					Username:  "head.one",
 					Prefix:    "นาง",
 					FirstName: "หัวหน้าฝ่าย",
 					LastName:  "ตัวอย่าง",
 				},
 				Divisions: []model.Division{{
-					IDModel:   model.IDModel{ID: uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b1")},
+					UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b1")},
 					Code:      "aca",
 					Name:      "ฝ่ายวิชาการ",
 					ShortName: "วิชาการ",
 				}},
 				HeadDivisions: []model.Division{{
-					IDModel:   model.IDModel{ID: uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b1")},
+					UUIDModel: model.UUIDModel{UUID: uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b1")},
 					Code:      "aca",
 					Name:      "ฝ่ายวิชาการ",
 					ShortName: "วิชาการ",
@@ -189,10 +189,10 @@ func TestMeReturnsIdentityRoleAndDivisions(t *testing.T) {
 	if body.Prefix != "นาง" || body.FirstName != "หัวหน้าฝ่าย" || body.LastName != "ตัวอย่าง" || body.FullName != "นางหัวหน้าฝ่าย ตัวอย่าง" || body.Role != "division_head" {
 		t.Fatalf("identity = %+v, want name and division_head role", body)
 	}
-	if got, want := body.ID.String(), "0199d16f-4f09-7c20-8cc7-e8c3363ea1b0"; got != want {
+	if got, want := body.UUID.String(), "0199d16f-4f09-7c20-8cc7-e8c3363ea1b0"; got != want {
 		t.Fatalf("uuid = %q, want %q", got, want)
 	}
-	if len(body.Divisions) != 1 || body.Divisions[0].Code != "aca" || body.Divisions[0].ID == uuid.Nil || len(body.HeadDivisions) != 1 {
+	if len(body.Divisions) != 1 || body.Divisions[0].Code != "aca" || body.Divisions[0].UUID == uuid.Nil || len(body.HeadDivisions) != 1 {
 		t.Fatalf("divisions = %+v, headed = %+v", body.Divisions, body.HeadDivisions)
 	}
 }
@@ -218,11 +218,11 @@ func TestMeRejectsMissingSession(t *testing.T) {
 func TestMeReturnsOverlappingRoleFlagsAlongsidePrimaryRole(t *testing.T) {
 	response := newMeResponse(auth.Profile{
 		User: model.User{
-			IDModel: model.IDModel{ID: uuid.New()},
-			IsExec:  true,
-			IsAdmin: true,
+			UUIDModel: model.UUIDModel{UUID: uuid.New()},
+			IsExec:    true,
+			IsAdmin:   true,
 		},
-		HeadDivisions: []model.Division{{IDModel: model.IDModel{ID: uuid.New()}}},
+		HeadDivisions: []model.Division{{UUIDModel: model.UUIDModel{UUID: uuid.New()}}},
 	})
 	if response.Role != "admin" || !response.IsExec || !response.IsAdmin {
 		t.Fatalf("response roles = role:%q is_exec:%v is_admin:%v", response.Role, response.IsExec, response.IsAdmin)

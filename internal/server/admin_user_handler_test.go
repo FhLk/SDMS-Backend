@@ -43,12 +43,12 @@ func (f fakeAdminUserService) CreateUser(ctx context.Context, input admin.Create
 	return f.create(ctx, input)
 }
 
-func (f fakeAdminUserService) UpdateUser(ctx context.Context, userID uuid.UUID, input admin.UpdateUserInput) (model.User, error) {
-	return f.update(ctx, userID, input)
+func (f fakeAdminUserService) UpdateUser(ctx context.Context, userUUID uuid.UUID, input admin.UpdateUserInput) (model.User, error) {
+	return f.update(ctx, userUUID, input)
 }
 
-func (f fakeAdminUserService) ResetPassword(ctx context.Context, userID uuid.UUID, password string) error {
-	return f.resetPassword(ctx, userID, password)
+func (f fakeAdminUserService) ResetPassword(ctx context.Context, userUUID uuid.UUID, password string) error {
+	return f.resetPassword(ctx, userUUID, password)
 }
 
 func (f fakeAdminUserService) ImportUsers(ctx context.Context, filename string, content []byte) (admin.ImportResult, error) {
@@ -98,11 +98,11 @@ func TestAdminUsersRequiresAdminRole(t *testing.T) {
 }
 
 func TestAdminListsUsersWithoutPasswordHash(t *testing.T) {
-	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f850001")
+	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f850001")
 	users := fakeAdminUserService{
 		list: func(context.Context) ([]model.User, error) {
 			return []model.User{{
-				IDModel:      model.IDModel{ID: userID},
+				UUIDModel:    model.UUIDModel{UUID: userUUID},
 				Username:     "teacher.one",
 				PasswordHash: "must-not-leak",
 				Prefix:       "นาง",
@@ -124,7 +124,7 @@ func TestAdminListsUsersWithoutPasswordHash(t *testing.T) {
 	}
 	var body []map[string]any
 	decodeSuccessData(t, res, &body)
-	if len(body) != 1 || body[0]["user_id"] != userID.String() || body[0]["is_active"] != true {
+	if len(body) != 1 || body[0]["uuid"] != userUUID.String() || body[0]["is_active"] != true {
 		t.Fatalf("body = %+v, want active user", body)
 	}
 	if body[0]["prefix"] != "นาง" || body[0]["first_name"] != "ครู" || body[0]["last_name"] != "หนึ่ง" || body[0]["full_name"] != "นางครู หนึ่ง" {
@@ -139,19 +139,19 @@ func TestAdminListsUsersWithoutPasswordHash(t *testing.T) {
 }
 
 func TestAuthenticatedUserListsActivePersonnel(t *testing.T) {
-	activeID := uuid.New()
-	inactiveID := uuid.New()
+	activeUUID := uuid.New()
+	inactiveUUID := uuid.New()
 	deactivatedAt := time.Now()
 	users := fakeAdminUserService{
 		listActive: func(context.Context) ([]model.User, error) {
 			return []model.User{
 				{
-					IDModel: model.IDModel{ID: activeID}, Username: "teacher.one",
+					UUIDModel: model.UUIDModel{UUID: activeUUID}, Username: "teacher.one",
 					Prefix: "นาง", FirstName: "ครู", LastName: "หนึ่ง",
 					IsExec:    true,
 					Divisions: []model.Division{{Code: "aca", Name: "ฝ่ายวิชาการ", ShortName: "วิชาการ"}},
 				},
-				{IDModel: model.IDModel{ID: inactiveID}, Username: "inactive", DeactivatedAt: &deactivatedAt},
+				{UUIDModel: model.UUIDModel{UUID: inactiveUUID}, Username: "inactive", DeactivatedAt: &deactivatedAt},
 			}, nil
 		},
 	}
@@ -169,7 +169,7 @@ func TestAuthenticatedUserListsActivePersonnel(t *testing.T) {
 	}
 	var body []map[string]any
 	decodeSuccessData(t, res, &body)
-	if len(body) != 1 || body[0]["user_id"] != activeID.String() || body[0]["full_name"] != "นางครู หนึ่ง" {
+	if len(body) != 1 || body[0]["uuid"] != activeUUID.String() || body[0]["full_name"] != "นางครู หนึ่ง" {
 		t.Fatalf("body = %+v", body)
 	}
 	if body[0]["is_topic_assignee_eligible"] != true {
@@ -190,8 +190,8 @@ func TestAdministratorIsNotEligibleForTopicAssignment(t *testing.T) {
 	users := fakeAdminUserService{
 		listActive: func(context.Context) ([]model.User, error) {
 			return []model.User{
-				{IDModel: model.IDModel{ID: uuid.New()}, FirstName: "Admin", IsAdmin: true},
-				{IDModel: model.IDModel{ID: uuid.New()}, FirstName: "Admin executive", IsAdmin: true, IsExec: true},
+				{UUIDModel: model.UUIDModel{UUID: uuid.New()}, FirstName: "Admin", IsAdmin: true},
+				{UUIDModel: model.UUIDModel{UUID: uuid.New()}, FirstName: "Admin executive", IsAdmin: true, IsExec: true},
 			}, nil
 		},
 	}
@@ -218,13 +218,13 @@ func TestAdministratorIsNotEligibleForTopicAssignment(t *testing.T) {
 }
 
 func TestAdminCreatesUser(t *testing.T) {
-	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f860002")
+	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f860002")
 	var received admin.CreateUserInput
 	users := fakeAdminUserService{
 		create: func(_ context.Context, input admin.CreateUserInput) (model.User, error) {
 			received = input
 			return model.User{
-				IDModel:   model.IDModel{ID: userID},
+				UUIDModel: model.UUIDModel{UUID: userUUID},
 				Username:  input.Username,
 				Prefix:    input.Prefix,
 				FirstName: input.FirstName,
@@ -271,19 +271,19 @@ func TestAdminCreateDuplicateUsernameReturnsConflict(t *testing.T) {
 }
 
 func TestAdminUpdatesUserWithPatchFields(t *testing.T) {
-	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f870001")
+	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f870001")
 	var received admin.UpdateUserInput
 	users := fakeAdminUserService{
-		update: func(_ context.Context, gotID uuid.UUID, input admin.UpdateUserInput) (model.User, error) {
-			if gotID != userID {
-				t.Fatalf("user UUID = %s, want %s", gotID, userID)
+		update: func(_ context.Context, gotUUID uuid.UUID, input admin.UpdateUserInput) (model.User, error) {
+			if gotUUID != userUUID {
+				t.Fatalf("user UUID = %s, want %s", gotUUID, userUUID)
 			}
 			received = input
-			return model.User{IDModel: model.IDModel{ID: userID}, Username: "teacher.one", FirstName: *input.FirstName, LastName: *input.LastName}, nil
+			return model.User{UUIDModel: model.UUIDModel{UUID: userUUID}, Username: "teacher.one", FirstName: *input.FirstName, LastName: *input.LastName}, nil
 		},
 	}
 	app := adminUsersTestApp(users)
-	req := adminRequest(http.MethodPatch, "/api/admin/users/"+userID.String(), `{"first_name":"ชื่อ","last_name":"ใหม่","is_active":false}`)
+	req := adminRequest(http.MethodPatch, "/api/admin/users/"+userUUID.String(), `{"first_name":"ชื่อ","last_name":"ใหม่","is_active":false}`)
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -302,19 +302,19 @@ func TestAdminUpdatesUserWithPatchFields(t *testing.T) {
 }
 
 func TestAdminResetsPassword(t *testing.T) {
-	userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f880001")
+	userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f880001")
 	var receivedPassword string
 	users := fakeAdminUserService{
-		resetPassword: func(_ context.Context, gotID uuid.UUID, password string) error {
-			if gotID != userID {
-				t.Fatalf("user UUID = %s, want %s", gotID, userID)
+		resetPassword: func(_ context.Context, gotUUID uuid.UUID, password string) error {
+			if gotUUID != userUUID {
+				t.Fatalf("user UUID = %s, want %s", gotUUID, userUUID)
 			}
 			receivedPassword = password
 			return nil
 		},
 	}
 	app := adminUsersTestApp(users)
-	req := adminRequest(http.MethodPost, "/api/admin/users/"+userID.String()+"/password", `{"password":"new-password"}`)
+	req := adminRequest(http.MethodPost, "/api/admin/users/"+userUUID.String()+"/password", `{"password":"new-password"}`)
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -473,15 +473,15 @@ func TestAdminDownloadsUserImportTemplates(t *testing.T) {
 }
 
 func adminUsersTestApp(users adminUserService) *fiber.App {
-	adminID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f89a001")
-	teacherID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f89a002")
+	adminUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f89a001")
+	teacherUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f89a002")
 	authService := fakeAuthService{
 		currentUser: func(_ context.Context, token string) (auth.Profile, error) {
 			switch token {
 			case "admin-session":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: adminID}, IsAdmin: true}}, nil
+				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: adminUUID}, IsAdmin: true}}, nil
 			case "teacher-session":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: teacherID}}}, nil
+				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: teacherUUID}}}, nil
 			default:
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}

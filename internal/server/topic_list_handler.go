@@ -14,7 +14,7 @@ import (
 )
 
 type topicListDivisionResponse struct {
-	ID        uuid.UUID `json:"division_id"`
+	UUID      uuid.UUID `json:"uuid"`
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	ShortName string    `json:"short_name"`
@@ -22,19 +22,19 @@ type topicListDivisionResponse struct {
 }
 
 type topicListAcademicYearResponse struct {
-	ID        uuid.UUID `json:"academic_year_id"`
+	UUID      uuid.UUID `json:"uuid"`
 	Year      int16     `json:"year"`
 	IsCurrent bool      `json:"is_current"`
 }
 
 type topicListItemResponse struct {
-	ID             uuid.UUID  `json:"topic_id"`
+	UUID           uuid.UUID  `json:"uuid"`
 	Semester       int16      `json:"semester"`
 	Title          string     `json:"title"`
 	DueDate        string     `json:"due_date"`
 	IsOpen         bool       `json:"is_open"`
 	IsSecret       bool       `json:"is_secret"`
-	CreatedByID    uuid.UUID  `json:"created_by_id"`
+	CreatedByUUID  uuid.UUID  `json:"created_by_uuid"`
 	SubmittedCount int64      `json:"submitted_count"`
 	AssigneeCount  int64      `json:"assignee_count"`
 	IsAssigned     bool       `json:"is_assigned"`
@@ -81,7 +81,7 @@ func (h topicHandler) listDivisionTopics(c fiber.Ctx) error {
 	if err != nil {
 		return mapTopicError(err)
 	}
-	result, err := h.service.ListDivisionTopics(c.Context(), c.Params("code"), year, profile.User.ID)
+	result, err := h.service.ListDivisionTopics(c.Context(), c.Params("code"), year, profile.User.UUID)
 	if err != nil {
 		return mapTopicError(err)
 	}
@@ -103,7 +103,7 @@ func parseOptionalTopicYear(value string) (*int16, error) {
 
 func newTopicListDivisionResponse(division model.Division) topicListDivisionResponse {
 	return topicListDivisionResponse{
-		ID:        division.ID,
+		UUID:      division.UUID,
 		Code:      division.Code,
 		Name:      division.Name,
 		ShortName: division.ShortName,
@@ -115,13 +115,13 @@ func newDivisionTopicsResponse(result topic.DivisionTopics) divisionTopicsRespon
 	topics := make([]topicListItemResponse, 0, len(result.Topics))
 	for _, item := range result.Topics {
 		topics = append(topics, topicListItemResponse{
-			ID:             item.ID,
+			UUID:           item.UUID,
 			Semester:       item.Semester,
 			Title:          item.Title,
 			DueDate:        item.DueDate.Format("2006-01-02"),
 			IsOpen:         item.IsOpen,
 			IsSecret:       item.IsSecret,
-			CreatedByID:    item.CreatedByID,
+			CreatedByUUID:  item.CreatedByUUID,
 			SubmittedCount: item.SubmittedCount,
 			AssigneeCount:  item.AssigneeCount,
 			IsAssigned:     item.IsAssigned,
@@ -135,7 +135,7 @@ func newDivisionTopicsResponse(result topic.DivisionTopics) divisionTopicsRespon
 	return divisionTopicsResponse{
 		Division: newTopicListDivisionResponse(result.Division),
 		AcademicYear: topicListAcademicYearResponse{
-			ID:        result.AcademicYear.ID,
+			UUID:      result.AcademicYear.UUID,
 			Year:      result.AcademicYear.Year,
 			IsCurrent: result.AcademicYear.IsCurrent,
 		},

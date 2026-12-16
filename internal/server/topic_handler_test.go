@@ -32,32 +32,32 @@ func (f fakeTopicService) Create(ctx context.Context, input topic.CreateInput) (
 	return f.create(ctx, input)
 }
 
-func (f fakeTopicService) Get(ctx context.Context, topicID uuid.UUID) (model.Topic, error) {
+func (f fakeTopicService) Get(ctx context.Context, topicUUID uuid.UUID) (model.Topic, error) {
 	if f.get == nil {
 		return model.Topic{}, nil
 	}
-	return f.get(ctx, topicID)
+	return f.get(ctx, topicUUID)
 }
 
-func (f fakeTopicService) Update(ctx context.Context, topicID uuid.UUID, input topic.UpdateInput) (model.Topic, error) {
+func (f fakeTopicService) Update(ctx context.Context, topicUUID uuid.UUID, input topic.UpdateInput) (model.Topic, error) {
 	if f.update == nil {
 		return model.Topic{}, nil
 	}
-	return f.update(ctx, topicID, input)
+	return f.update(ctx, topicUUID, input)
 }
 
-func (f fakeTopicService) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (model.Topic, error) {
+func (f fakeTopicService) SetOpen(ctx context.Context, topicUUID uuid.UUID, open bool) (model.Topic, error) {
 	if f.setOpen == nil {
 		return model.Topic{}, nil
 	}
-	return f.setOpen(ctx, topicID, open)
+	return f.setOpen(ctx, topicUUID, open)
 }
 
-func (f fakeTopicService) Delete(ctx context.Context, topicID uuid.UUID) error {
+func (f fakeTopicService) Delete(ctx context.Context, topicUUID uuid.UUID) error {
 	if f.delete == nil {
 		return nil
 	}
-	return f.delete(ctx, topicID)
+	return f.delete(ctx, topicUUID)
 }
 
 func (f fakeTopicService) ListDivisions(ctx context.Context) ([]model.Division, error) {
@@ -67,11 +67,11 @@ func (f fakeTopicService) ListDivisions(ctx context.Context) ([]model.Division, 
 	return f.listDivisions(ctx)
 }
 
-func (f fakeTopicService) ListDivisionTopics(ctx context.Context, code string, year *int16, userID uuid.UUID) (topic.DivisionTopics, error) {
+func (f fakeTopicService) ListDivisionTopics(ctx context.Context, code string, year *int16, userUUID uuid.UUID) (topic.DivisionTopics, error) {
 	if f.listDivisionTopics == nil {
 		return topic.DivisionTopics{}, nil
 	}
-	return f.listDivisionTopics(ctx, code, year, userID)
+	return f.listDivisionTopics(ctx, code, year, userUUID)
 }
 
 func TestCreateTopicRequiresDivisionHeadOrAdmin(t *testing.T) {
@@ -82,8 +82,8 @@ func TestCreateTopicRequiresDivisionHeadOrAdmin(t *testing.T) {
 			return model.Topic{}, nil
 		},
 	}
-	app, divisionID := topicTestApp(service)
-	body := validCreateTopicBody(divisionID)
+	app, divisionUUID := topicTestApp(service)
+	body := validCreateTopicBody(divisionUUID)
 	tests := []struct {
 		name       string
 		token      string
@@ -122,15 +122,15 @@ func TestDivisionHeadCreatesTopic(t *testing.T) {
 			return createdTopicFixture(input), nil
 		},
 	}
-	app, divisionID := topicTestApp(service)
-	assigneeOneID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30007")
-	assigneeTwoID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30008")
+	app, divisionUUID := topicTestApp(service)
+	assigneeOneUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30007")
+	assigneeTwoUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30008")
 	body := `{
-		"division_id":"` + divisionID.String() + `",
+		"division_uuid":"` + divisionUUID.String() + `",
 		"title":"รายงานประจำเดือน",
 		"due_date":"2026-10-31",
 		"is_secret":true,
-		"assignee_ids":["` + assigneeOneID.String() + `","` + assigneeTwoID.String() + `"],
+		"assignee_uuids":["` + assigneeOneUUID.String() + `","` + assigneeTwoUUID.String() + `"],
 		"fields":[
 			{"position":2,"type":"choice","label":"ระดับชั้น","options":["ม.1","ม.2"]},
 			{"position":1,"type":"text","label":"ชื่อกิจกรรม","required":false}
@@ -146,26 +146,26 @@ func TestDivisionHeadCreatesTopic(t *testing.T) {
 	if got, want := res.StatusCode, http.StatusOK; got != want {
 		t.Fatalf("status = %d, want %d", got, want)
 	}
-	if received.DivisionID != divisionID || received.Title != "รายงานประจำเดือน" || !received.IsSecret {
+	if received.DivisionUUID != divisionUUID || received.Title != "รายงานประจำเดือน" || !received.IsSecret {
 		t.Fatalf("Create input = %+v", received)
 	}
 	if len(received.Fields) != 2 || !received.Fields[0].Required || received.Fields[1].Required {
 		t.Fatalf("required defaults = %+v, want default true then explicit false", received.Fields)
 	}
-	if received.AssigneeIDs == nil || len(*received.AssigneeIDs) != 2 || (*received.AssigneeIDs)[0] != assigneeOneID {
-		t.Fatalf("assignee UUIDs = %+v", received.AssigneeIDs)
+	if received.AssigneeUUIDs == nil || len(*received.AssigneeUUIDs) != 2 || (*received.AssigneeUUIDs)[0] != assigneeOneUUID {
+		t.Fatalf("assignee UUIDs = %+v", received.AssigneeUUIDs)
 	}
 
 	var response topicResponse
 	decodeSuccessData(t, res, &response)
-	if response.Division.ID != divisionID || response.AcademicYear.Year != 2569 || response.Semester != 1 {
+	if response.Division.UUID != divisionUUID || response.AcademicYear.Year != 2569 || response.Semester != 1 {
 		t.Fatalf("period/division response = %+v", response)
 	}
 	if response.DueDate != "2026-10-31" || !response.IsOpen || !response.IsSecret || response.AssigneeCount != 2 {
 		t.Fatalf("topic response = %+v", response)
 	}
-	if len(response.AssigneeIDs) != 2 || response.AssigneeIDs[0] != assigneeOneID || response.AssigneeIDs[1] != assigneeTwoID {
-		t.Fatalf("assignee UUID response = %v", response.AssigneeIDs)
+	if len(response.AssigneeUUIDs) != 2 || response.AssigneeUUIDs[0] != assigneeOneUUID || response.AssigneeUUIDs[1] != assigneeTwoUUID {
+		t.Fatalf("assignee UUID response = %v", response.AssigneeUUIDs)
 	}
 	if len(response.Fields) != 2 || response.Fields[0].Position != 1 || len(response.Fields[1].Options) != 2 {
 		t.Fatalf("fields response = %+v", response.Fields)
@@ -180,8 +180,8 @@ func TestAdminCreatesTopicForAnyDivision(t *testing.T) {
 			return createdTopicFixture(input), nil
 		},
 	}
-	app, divisionID := topicTestApp(service)
-	req := topicRequest("/api/topics", "admin-session", validCreateTopicBody(divisionID))
+	app, divisionUUID := topicTestApp(service)
+	req := topicRequest("/api/topics", "admin-session", validCreateTopicBody(divisionUUID))
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -196,9 +196,9 @@ func TestAdminCreatesTopicForAnyDivision(t *testing.T) {
 	}
 }
 
-func TestSubmissionTopicResponseOmitsAssigneeIDs(t *testing.T) {
+func TestSubmissionTopicResponseOmitsAssigneeUUIDs(t *testing.T) {
 	value := createdTopicFixture(topic.CreateInput{
-		DivisionID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30001"),
+		DivisionUUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30001"),
 	})
 	response, err := newTopicResponse(value)
 	if err != nil {
@@ -212,7 +212,7 @@ func TestSubmissionTopicResponseOmitsAssigneeIDs(t *testing.T) {
 	if err := json.Unmarshal(encoded, &body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if _, exists := body["assignee_ids"]; exists {
+	if _, exists := body["assignee_uuids"]; exists {
 		t.Fatalf("submission topic response leaked assignee UUIDs: %s", encoded)
 	}
 }
@@ -226,8 +226,8 @@ func TestCreateTopicValidationReturnsFieldPath(t *testing.T) {
 			}
 		},
 	}
-	app, divisionID := topicTestApp(service)
-	req := topicRequest("/api/topics", "admin-session", validCreateTopicBody(divisionID))
+	app, divisionUUID := topicTestApp(service)
+	req := topicRequest("/api/topics", "admin-session", validCreateTopicBody(divisionUUID))
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -246,8 +246,8 @@ func TestCreateTopicRejectsDivisionWithoutAssignees(t *testing.T) {
 			return model.Topic{}, topic.ErrNoEligibleAssignees
 		},
 	}
-	app, divisionID := topicTestApp(service)
-	req := topicRequest("/api/topics", "admin-session", validCreateTopicBody(divisionID))
+	app, divisionUUID := topicTestApp(service)
+	req := topicRequest("/api/topics", "admin-session", validCreateTopicBody(divisionUUID))
 
 	res, err := app.Test(req)
 	if err != nil {
@@ -261,41 +261,41 @@ func TestCreateTopicRejectsDivisionWithoutAssignees(t *testing.T) {
 }
 
 func topicTestApp(service topicService) (*fiber.App, uuid.UUID) {
-	divisionID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30001")
-	otherDivisionID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30002")
-	adminID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30003")
-	headID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30004")
-	teacherID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30005")
-	creatorID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30006")
+	divisionUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30001")
+	otherDivisionUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30002")
+	adminUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30003")
+	headUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30004")
+	teacherUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30005")
+	creatorUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30006")
 	authService := fakeAuthService{
 		currentUser: func(_ context.Context, token string) (auth.Profile, error) {
 			switch token {
 			case "admin-session":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: adminID}, IsAdmin: true}}, nil
+				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: adminUUID}, IsAdmin: true}}, nil
 			case "head-session":
 				return auth.Profile{
-					User:          model.User{IDModel: model.IDModel{ID: headID}},
-					HeadDivisions: []model.Division{{IDModel: model.IDModel{ID: divisionID}}},
+					User:          model.User{UUIDModel: model.UUIDModel{UUID: headUUID}},
+					HeadDivisions: []model.Division{{UUIDModel: model.UUIDModel{UUID: divisionUUID}}},
 				}, nil
 			case "other-head-session":
 				return auth.Profile{
-					User:          model.User{IDModel: model.IDModel{ID: headID}},
-					HeadDivisions: []model.Division{{IDModel: model.IDModel{ID: otherDivisionID}}},
+					User:          model.User{UUIDModel: model.UUIDModel{UUID: headUUID}},
+					HeadDivisions: []model.Division{{UUIDModel: model.UUIDModel{UUID: otherDivisionUUID}}},
 				}, nil
 			case "teacher-session":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: teacherID}}}, nil
+				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: teacherUUID}}}, nil
 			case "creator-session":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: creatorID}}}, nil
+				return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: creatorUUID}}}, nil
 			default:
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}
 		},
 	}
-	return New(Dependencies{Auth: authService, AuthConfig: testAuthConfig(), Topics: service}), divisionID
+	return New(Dependencies{Auth: authService, AuthConfig: testAuthConfig(), Topics: service}), divisionUUID
 }
 
-func validCreateTopicBody(divisionID uuid.UUID) string {
-	return `{"division_id":"` + divisionID.String() + `","title":"หัวข้อ","due_date":"2026-10-31","fields":[{"type":"text","label":"รายละเอียด"}]}`
+func validCreateTopicBody(divisionUUID uuid.UUID) string {
+	return `{"division_uuid":"` + divisionUUID.String() + `","title":"หัวข้อ","due_date":"2026-10-31","fields":[{"type":"text","label":"รายละเอียด"}]}`
 }
 
 func topicRequest(target, token, body string) *http.Request {
@@ -308,44 +308,44 @@ func topicRequest(target, token, body string) *http.Request {
 }
 
 func createdTopicFixture(input topic.CreateInput) model.Topic {
-	topicID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40001")
-	yearID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40002")
-	fieldOneID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40003")
-	fieldTwoID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40004")
+	topicUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40001")
+	yearUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40002")
+	fieldOneUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40003")
+	fieldTwoUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb40004")
 	now := time.Date(2026, time.October, 13, 8, 0, 0, 0, time.UTC)
-	assigneeIDs := []uuid.UUID{
+	assigneeUUIDs := []uuid.UUID{
 		uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30007"),
 		uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb30008"),
 	}
-	if input.AssigneeIDs != nil {
-		assigneeIDs = append([]uuid.UUID(nil), (*input.AssigneeIDs)...)
+	if input.AssigneeUUIDs != nil {
+		assigneeUUIDs = append([]uuid.UUID(nil), (*input.AssigneeUUIDs)...)
 	}
-	assignees := make([]model.TopicAssignee, 0, len(assigneeIDs))
-	for _, userID := range assigneeIDs {
-		assignees = append(assignees, model.TopicAssignee{UserID: userID})
+	assignees := make([]model.TopicAssignee, 0, len(assigneeUUIDs))
+	for _, userUUID := range assigneeUUIDs {
+		assignees = append(assignees, model.TopicAssignee{UserUUID: userUUID})
 	}
 	return model.Topic{
-		IDModel:        model.IDModel{ID: topicID},
-		DivisionID:     input.DivisionID,
-		AcademicYearID: yearID,
-		Semester:       1,
-		Title:          input.Title,
-		DueDate:        time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC),
-		IsOpen:         true,
-		IsSecret:       input.IsSecret,
-		CreatedByID:    input.CreatedByID,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		UUIDModel:        model.UUIDModel{UUID: topicUUID},
+		DivisionUUID:     input.DivisionUUID,
+		AcademicYearUUID: yearUUID,
+		Semester:         1,
+		Title:            input.Title,
+		DueDate:          time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC),
+		IsOpen:           true,
+		IsSecret:         input.IsSecret,
+		CreatedByUUID:    input.CreatedByUUID,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 		Division: model.Division{
-			IDModel:   model.IDModel{ID: input.DivisionID},
+			UUIDModel: model.UUIDModel{UUID: input.DivisionUUID},
 			Code:      "aca",
 			Name:      "ฝ่ายวิชาการ",
 			ShortName: "วิชาการ",
 		},
-		AcademicYear: model.AcademicYear{IDModel: model.IDModel{ID: yearID}, Year: 2569},
+		AcademicYear: model.AcademicYear{UUIDModel: model.UUIDModel{UUID: yearUUID}, Year: 2569},
 		Fields: []model.TopicField{
-			{IDModel: model.IDModel{ID: fieldOneID}, Position: 1, Type: model.FieldText, Label: "ชื่อกิจกรรม", Required: false, Options: datatypes.JSON([]byte(`[]`))},
-			{IDModel: model.IDModel{ID: fieldTwoID}, Position: 2, Type: model.FieldChoice, Label: "ระดับชั้น", Required: true, Options: datatypes.JSON([]byte(`["ม.1","ม.2"]`))},
+			{UUIDModel: model.UUIDModel{UUID: fieldOneUUID}, Position: 1, Type: model.FieldText, Label: "ชื่อกิจกรรม", Required: false, Options: datatypes.JSON([]byte(`[]`))},
+			{UUIDModel: model.UUIDModel{UUID: fieldTwoUUID}, Position: 2, Type: model.FieldChoice, Label: "ระดับชั้น", Required: true, Options: datatypes.JSON([]byte(`["ม.1","ม.2"]`))},
 		},
 		Assignees: assignees,
 	}

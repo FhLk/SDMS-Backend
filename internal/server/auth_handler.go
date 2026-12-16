@@ -55,14 +55,14 @@ type messageResponse struct {
 }
 
 type divisionResponse struct {
-	ID        uuid.UUID `json:"division_id"`
+	UUID      uuid.UUID `json:"uuid"`
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	ShortName string    `json:"short_name"`
 }
 
 type meResponse struct {
-	ID            uuid.UUID          `json:"user_id"`
+	UUID          uuid.UUID          `json:"uuid"`
 	Username      string             `json:"username"`
 	Prefix        string             `json:"prefix"`
 	FirstName     string             `json:"first_name"`
@@ -172,7 +172,7 @@ func mapAuthError(err error) error {
 
 func newMeResponse(profile auth.Profile) meResponse {
 	return meResponse{
-		ID:            profile.User.ID,
+		UUID:          profile.User.UUID,
 		Username:      profile.User.Username,
 		Prefix:        profile.User.Prefix,
 		FirstName:     profile.User.FirstName,
@@ -205,7 +205,7 @@ func divisionResponses(divisions []model.Division) []divisionResponse {
 	responses := make([]divisionResponse, 0, len(divisions))
 	for _, division := range divisions {
 		responses = append(responses, divisionResponse{
-			ID:        division.ID,
+			UUID:      division.UUID,
 			Code:      division.Code,
 			Name:      division.Name,
 			ShortName: division.ShortName,

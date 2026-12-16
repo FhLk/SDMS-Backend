@@ -83,7 +83,7 @@ func Sync(ctx context.Context, db *gorm.DB, dataset Dataset, repairEmptyTopics b
 
 	var result Result
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		divisionIDs, err := loadDivisionIDs(tx)
+		divisionUUIDs, err := loadDivisionUUIDs(tx)
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ func Sync(ctx context.Context, db *gorm.DB, dataset Dataset, repairEmptyTopics b
 				lastName := sample.LastName
 				isExec := sample.IsExec
 				isAdmin := sample.IsAdmin
-				user, err = userService.UpdateUser(ctx, user.ID, admin.UpdateUserInput{
+				user, err = userService.UpdateUser(ctx, user.UUID, admin.UpdateUserInput{
 					Prefix:    &prefix,
 					FirstName: &firstName,
 					LastName:  &lastName,
@@ -139,7 +139,7 @@ func Sync(ctx context.Context, db *gorm.DB, dataset Dataset, repairEmptyTopics b
 
 		headCodes := make([]string, 0, len(dataset.Meta.DivisionHeads))
 		for code := range dataset.Meta.DivisionHeads {
-			if _, exists := divisionIDs[code]; !exists {
+			if _, exists := divisionUUIDs[code]; !exists {
 				return fmt.Errorf("division code %q does not exist", code)
 			}
 			headCodes = append(headCodes, code)
@@ -160,7 +160,7 @@ func Sync(ctx context.Context, db *gorm.DB, dataset Dataset, repairEmptyTopics b
 			if !exists {
 				return fmt.Errorf("division head %q for %q is not present in sample users", username, code)
 			}
-			if _, err := organizationService.SetDivisionHead(ctx, code, user.ID); err != nil {
+			if _, err := organizationService.SetDivisionHead(ctx, code, user.UUID); err != nil {
 				return fmt.Errorf("set %q division head to %q: %w", code, username, err)
 			}
 			result.DivisionHeads++
@@ -230,21 +230,21 @@ func validate(dataset Dataset) error {
 	return nil
 }
 
-func loadDivisionIDs(db *gorm.DB) (map[string]uuid.UUID, error) {
+func loadDivisionUUIDs(db *gorm.DB) (map[string]uuid.UUID, error) {
 	var divisions []model.Division
 	if err := db.Order("sort_order, code").Find(&divisions).Error; err != nil {
 		return nil, fmt.Errorf("list divisions for sample data: %w", err)
 	}
 	result := make(map[string]uuid.UUID, len(divisions))
 	for _, division := range divisions {
-		result[division.Code] = division.ID
+		result[division.Code] = division.UUID
 	}
 	return result, nil
 }
 
 type missingAssignment struct {
-	TopicID uuid.UUID `gorm:"column:topic_uuid"`
-	UserID  uuid.UUID `gorm:"column:user_uuid"`
+	TopicUUID uuid.UUID
+	UserUUID  uuid.UUID
 }
 
 // repairEmptyOpenTopics is intentionally narrow: it repairs only open topics
@@ -273,10 +273,10 @@ func repairEmptyOpenTopics(db *gorm.DB) (int, int, error) {
 	topics := make(map[uuid.UUID]struct{})
 	for _, pair := range missing {
 		assignments = append(assignments, model.TopicAssignee{
-			TopicID: pair.TopicID,
-			UserID:  pair.UserID,
+			TopicUUID: pair.TopicUUID,
+			UserUUID:  pair.UserUUID,
 		})
-		topics[pair.TopicID] = struct{}{}
+		topics[pair.TopicUUID] = struct{}{}
 	}
 	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&assignments)
 	if result.Error != nil {

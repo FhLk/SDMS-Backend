@@ -56,24 +56,24 @@ func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
 	onTimeAt := time.Date(2026, time.October, 12, 16, 59, 0, 0, time.UTC)
 	lateAt := time.Date(2026, time.October, 12, 17, 0, 0, 0, time.UTC)
 	submissions := []model.Submission{
-		newTableSubmission(pastTopic.ID, users[1].ID, pastFields[0].ID, "ส่งทัน", onTimeAt),
-		newTableSubmission(pastTopic.ID, users[2].ID, pastFields[0].ID, "ส่งช้า", lateAt),
+		newTableSubmission(pastTopic.UUID, users[1].UUID, pastFields[0].UUID, "ส่งทัน", onTimeAt),
+		newTableSubmission(pastTopic.UUID, users[2].UUID, pastFields[0].UUID, "ส่งช้า", lateAt),
 	}
 	if err := tx.Create(&submissions).Error; err != nil {
 		t.Fatalf("create submissions: %v", err)
 	}
-	fileID := uuid.New()
+	fileUUID := uuid.New()
 	file := model.File{
-		IDModel:      model.IDModel{ID: fileID},
-		TopicID:      pastTopic.ID,
-		FieldID:      pastFields[1].ID,
-		SubmissionID: &submissions[0].ID,
-		UploadedByID: users[1].ID,
-		ObjectKey:    "be13/attached.pdf",
-		OriginalName: "หลักฐาน.pdf",
-		MimeType:     "application/pdf",
-		SizeBytes:    10,
-		Status:       model.FileAttached,
+		UUIDModel:      model.UUIDModel{UUID: fileUUID},
+		TopicUUID:      pastTopic.UUID,
+		FieldUUID:      pastFields[1].UUID,
+		SubmissionUUID: &submissions[0].UUID,
+		UploadedByUUID: users[1].UUID,
+		ObjectKey:      "be13/attached.pdf",
+		OriginalName:   "หลักฐาน.pdf",
+		MimeType:       "application/pdf",
+		SizeBytes:      10,
+		Status:         model.FileAttached,
 	}
 	if err := tx.Create(&file).Error; err != nil {
 		t.Fatalf("create attached file: %v", err)
@@ -86,32 +86,32 @@ func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
 	regularProfile := auth.Profile{User: users[3]}
 	creatorProfile := auth.Profile{User: users[0]}
 
-	table, err := service.ListTopicTable(context.Background(), pastTopic.ID, regularProfile, "")
+	table, err := service.ListTopicTable(context.Background(), pastTopic.UUID, regularProfile, "")
 	if err != nil {
 		t.Fatalf("ListTopicTable() error = %v", err)
 	}
 	if len(table.Rows) != 3 {
 		t.Fatalf("rows = %d, want 3", len(table.Rows))
 	}
-	assertTableRow(t, table.Rows, users[1].ID, StatusSubmitted, true, fileID)
-	assertTableRow(t, table.Rows, users[2].ID, StatusLate, true, uuid.Nil)
-	assertTableRow(t, table.Rows, users[3].ID, StatusOverdue, false, uuid.Nil)
+	assertTableRow(t, table.Rows, users[1].UUID, StatusSubmitted, true, fileUUID)
+	assertTableRow(t, table.Rows, users[2].UUID, StatusLate, true, uuid.Nil)
+	assertTableRow(t, table.Rows, users[3].UUID, StatusOverdue, false, uuid.Nil)
 
-	done, err := service.ListTopicTable(context.Background(), pastTopic.ID, regularProfile, "done")
+	done, err := service.ListTopicTable(context.Background(), pastTopic.UUID, regularProfile, "done")
 	if err != nil || len(done.Rows) != 2 {
 		t.Fatalf("done rows = %d, error = %v", len(done.Rows), err)
 	}
-	pending, err := service.ListTopicTable(context.Background(), pastTopic.ID, regularProfile, "pending")
-	if err != nil || len(pending.Rows) != 1 || pending.Rows[0].User.ID != users[3].ID {
+	pending, err := service.ListTopicTable(context.Background(), pastTopic.UUID, regularProfile, "pending")
+	if err != nil || len(pending.Rows) != 1 || pending.Rows[0].User.UUID != users[3].UUID {
 		t.Fatalf("pending table = %+v, error = %v", pending.Rows, err)
 	}
 
 	secretTopic, _ := createTableTopic(t, tx, division, academicYear, users[0], assignees, true, true, "2026-10-20", "หัวข้อลับ BE-13 "+suffix)
-	secretOwn, err := service.ListTopicTable(context.Background(), secretTopic.ID, regularProfile, "")
-	if err != nil || len(secretOwn.Rows) != 1 || secretOwn.Rows[0].User.ID != users[3].ID {
+	secretOwn, err := service.ListTopicTable(context.Background(), secretTopic.UUID, regularProfile, "")
+	if err != nil || len(secretOwn.Rows) != 1 || secretOwn.Rows[0].User.UUID != users[3].UUID {
 		t.Fatalf("secret own rows = %+v, error = %v", secretOwn.Rows, err)
 	}
-	secretAll, err := service.ListTopicTable(context.Background(), secretTopic.ID, creatorProfile, "")
+	secretAll, err := service.ListTopicTable(context.Background(), secretTopic.UUID, creatorProfile, "")
 	if err != nil || len(secretAll.Rows) != 3 {
 		t.Fatalf("secret creator rows = %d, error = %v", len(secretAll.Rows), err)
 	}
@@ -120,16 +120,16 @@ func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
 	}
 
 	closedTopic, _ := createTableTopic(t, tx, division, academicYear, users[0], []model.User{users[3]}, false, false, "2026-10-12", "หัวข้อปิด BE-13 "+suffix)
-	closed, err := service.ListTopicTable(context.Background(), closedTopic.ID, regularProfile, "")
+	closed, err := service.ListTopicTable(context.Background(), closedTopic.UUID, regularProfile, "")
 	if err != nil || len(closed.Rows) != 1 || closed.Rows[0].Status != StatusNotSubmitted {
 		t.Fatalf("closed rows = %+v, error = %v", closed.Rows, err)
 	}
 
-	names, err := service.ListPendingNames(context.Background(), pastTopic.ID, creatorProfile)
-	if err != nil || len(names) != 1 || names[0].ID != users[3].ID {
+	names, err := service.ListPendingNames(context.Background(), pastTopic.UUID, creatorProfile)
+	if err != nil || len(names) != 1 || names[0].UUID != users[3].UUID {
 		t.Fatalf("pending names = %+v, error = %v", names, err)
 	}
-	if _, err := service.ListPendingNames(context.Background(), pastTopic.ID, regularProfile); !errors.Is(err, ErrForbidden) {
+	if _, err := service.ListPendingNames(context.Background(), pastTopic.UUID, regularProfile); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("ListPendingNames(teacher) error = %v, want ErrForbidden", err)
 	}
 }
@@ -141,14 +141,14 @@ func createTableTopic(t *testing.T, db *gorm.DB, division model.Division, academ
 		t.Fatalf("parse due date: %v", err)
 	}
 	topic := model.Topic{
-		DivisionID:     division.ID,
-		AcademicYearID: academicYear.ID,
-		Semester:       academicYear.CurrentSemester,
-		Title:          title,
-		DueDate:        due,
-		IsOpen:         open,
-		IsSecret:       secret,
-		CreatedByID:    creator.ID,
+		DivisionUUID:     division.UUID,
+		AcademicYearUUID: academicYear.UUID,
+		Semester:         academicYear.CurrentSemester,
+		Title:            title,
+		DueDate:          due,
+		IsOpen:           open,
+		IsSecret:         secret,
+		CreatedByUUID:    creator.UUID,
 	}
 	if err := db.Create(&topic).Error; err != nil {
 		t.Fatalf("create topic: %v", err)
@@ -161,15 +161,15 @@ func createTableTopic(t *testing.T, db *gorm.DB, division model.Division, academ
 		topic.IsOpen = false
 	}
 	fields := []model.TopicField{
-		{TopicID: topic.ID, Position: 1, Type: model.FieldText, Label: "รายละเอียด", Required: true, Options: datatypes.JSON([]byte(`[]`))},
-		{TopicID: topic.ID, Position: 2, Type: model.FieldFile, Label: "หลักฐาน", Required: false, Options: datatypes.JSON([]byte(`[]`))},
+		{TopicUUID: topic.UUID, Position: 1, Type: model.FieldText, Label: "รายละเอียด", Required: true, Options: datatypes.JSON([]byte(`[]`))},
+		{TopicUUID: topic.UUID, Position: 2, Type: model.FieldFile, Label: "หลักฐาน", Required: false, Options: datatypes.JSON([]byte(`[]`))},
 	}
 	if err := db.Create(&fields).Error; err != nil {
 		t.Fatalf("create fields: %v", err)
 	}
 	assignments := make([]model.TopicAssignee, 0, len(assignees))
 	for _, user := range assignees {
-		assignments = append(assignments, model.TopicAssignee{TopicID: topic.ID, UserID: user.ID})
+		assignments = append(assignments, model.TopicAssignee{TopicUUID: topic.UUID, UserUUID: user.UUID})
 	}
 	if err := db.Create(&assignments).Error; err != nil {
 		t.Fatalf("create assignees: %v", err)
@@ -177,27 +177,27 @@ func createTableTopic(t *testing.T, db *gorm.DB, division model.Division, academ
 	return topic, fields
 }
 
-func newTableSubmission(topicID, userID, fieldID uuid.UUID, value string, submittedAt time.Time) model.Submission {
-	values, _ := json.Marshal(map[string]any{fieldID.String(): value})
+func newTableSubmission(topicUUID, userUUID, fieldUUID uuid.UUID, value string, submittedAt time.Time) model.Submission {
+	values, _ := json.Marshal(map[string]any{fieldUUID.String(): value})
 	return model.Submission{
-		TopicID:     topicID,
-		UserID:      userID,
+		TopicUUID:   topicUUID,
+		UserUUID:    userUUID,
 		Values:      datatypes.JSON(values),
 		SubmittedAt: submittedAt,
 	}
 }
 
-func assertTableRow(t *testing.T, rows []TopicTableRow, userID uuid.UUID, status string, submitted bool, fileID uuid.UUID) {
+func assertTableRow(t *testing.T, rows []TopicTableRow, userUUID uuid.UUID, status string, submitted bool, fileUUID uuid.UUID) {
 	t.Helper()
 	for _, row := range rows {
-		if row.User.ID != userID {
+		if row.User.UUID != userUUID {
 			continue
 		}
-		if row.Status != status || (row.SubmissionID != nil) != submitted {
+		if row.Status != status || (row.SubmissionUUID != nil) != submitted {
 			t.Fatalf("row = %+v, want status %q submitted %v", row, status, submitted)
 		}
-		if fileID != uuid.Nil && (len(row.Files) != 1 || row.Files[0].ID != fileID) {
-			t.Fatalf("row files = %+v, want %s", row.Files, fileID)
+		if fileUUID != uuid.Nil && (len(row.Files) != 1 || row.Files[0].UUID != fileUUID) {
+			t.Fatalf("row files = %+v, want %s", row.Files, fileUUID)
 		}
 		var values map[string]json.RawMessage
 		if err := json.Unmarshal(row.Values, &values); err != nil {
@@ -208,5 +208,5 @@ func assertTableRow(t *testing.T, rows []TopicTableRow, userID uuid.UUID, status
 		}
 		return
 	}
-	t.Fatalf("row for user %s not found", userID)
+	t.Fatalf("row for user %s not found", userUUID)
 }

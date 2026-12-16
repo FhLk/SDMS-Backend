@@ -43,7 +43,7 @@ func NewOrganizationService(db *gorm.DB) *OrganizationService {
 // AcademicYearSummary เพิ่มจำนวนหัวข้อให้ข้อมูลปีการศึกษา เพื่อให้หน้าแอดมิน
 // แสดงผลได้ใน request เดียวโดยไม่ต้อง query แยกทีละปี.
 type AcademicYearSummary struct {
-	ID              uuid.UUID `json:"academic_year_id" gorm:"column:uuid"`
+	UUID            uuid.UUID `json:"uuid"`
 	Year            int16     `json:"year"`
 	IsCurrent       bool      `json:"is_current"`
 	CurrentSemester int16     `json:"current_semester"`
@@ -76,13 +76,13 @@ func (s *OrganizationService) ListDivisions(ctx context.Context) ([]model.Divisi
 
 // SetDivisionHead ตรวจผู้ใช้และฝ่ายภายใน transaction เดียว ก่อนแทนที่หัวหน้าคนเดิม.
 // การ lock แถวฝ่ายและผู้ใช้ช่วยให้คำขอพร้อมกันไม่เขียนทับกันโดยไม่ตั้งใจ.
-func (s *OrganizationService) SetDivisionHead(ctx context.Context, code string, userID uuid.UUID) (model.Division, error) {
+func (s *OrganizationService) SetDivisionHead(ctx context.Context, code string, userUUID uuid.UUID) (model.Division, error) {
 	code = strings.ToLower(strings.TrimSpace(code))
 	if code == "" {
 		return model.Division{}, &ValidationError{Field: "code", Message: "division code is required"}
 	}
-	if userID == uuid.Nil {
-		return model.Division{}, &ValidationError{Field: "user_id", Message: "user UUID is required"}
+	if userUUID == uuid.Nil {
+		return model.Division{}, &ValidationError{Field: "user_uuid", Message: "user UUID is required"}
 	}
 
 	var result model.Division
@@ -99,7 +99,7 @@ func (s *OrganizationService) SetDivisionHead(ctx context.Context, code string, 
 
 		var user model.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("uuid = ?", userID).
+			Where("uuid = ?", userUUID).
 			Take(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrUserNotFound
@@ -116,7 +116,7 @@ func (s *OrganizationService) SetDivisionHead(ctx context.Context, code string, 
 		// ตรวจล่วงหน้าเพื่อคืน conflict ที่อ่านง่าย ส่วน unique index ใน DB
 		// ยังคงเป็นด่านสุดท้ายสำหรับ race condition.
 		var assignedDivision model.Division
-		err := tx.Where("head_user_uuid = ? AND uuid <> ?", userID, division.ID).
+		err := tx.Where("head_user_uuid = ? AND uuid <> ?", userUUID, division.UUID).
 			Take(&assignedDivision).Error
 		switch {
 		case err == nil:
@@ -126,19 +126,19 @@ func (s *OrganizationService) SetDivisionHead(ctx context.Context, code string, 
 		}
 
 		if err := tx.Model(&model.Division{}).
-			Where("uuid = ?", division.ID).
-			Update("head_user_uuid", userID).Error; err != nil {
+			Where("uuid = ?", division.UUID).
+			Update("head_user_uuid", userUUID).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				return ErrUserAlreadyDivisionHead
 			}
 			return fmt.Errorf("set division head: %w", err)
 		}
 
-		if err := tx.Preload("HeadUser").Where("uuid = ?", division.ID).Take(&result).Error; err != nil {
+		if err := tx.Preload("HeadUser").Where("uuid = ?", division.UUID).Take(&result).Error; err != nil {
 			return fmt.Errorf("load updated division head: %w", err)
 		}
-		return audit.Record(tx, "division.head_changed", "division", division.ID, map[string]any{
-			"previous_head_uuid": division.HeadUserID, "head_uuid": userID,
+		return audit.Record(tx, "division.head_changed", "division", division.UUID, map[string]any{
+			"previous_head_uuid": division.HeadUserUUID, "head_uuid": userUUID,
 		})
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func (s *OrganizationService) CreateAcademicYear(ctx context.Context, input Crea
 		if err != nil {
 			return err
 		}
-		return audit.Record(tx, "academic_year.created", "academic_year", year.ID, map[string]any{
+		return audit.Record(tx, "academic_year.created", "academic_year", year.UUID, map[string]any{
 			"year": year.Year, "current_semester": year.CurrentSemester,
 		})
 	})
@@ -246,7 +246,7 @@ func (s *OrganizationService) SetCurrentAcademicYear(ctx context.Context, input 
 			return fmt.Errorf("clear current academic year: %w", err)
 		}
 		if err := tx.Model(&model.AcademicYear{}).
-			Where("uuid = ?", target.ID).
+			Where("uuid = ?", target.UUID).
 			Updates(map[string]any{
 				"is_current":       true,
 				"current_semester": semester,
@@ -259,7 +259,7 @@ func (s *OrganizationService) SetCurrentAcademicYear(ctx context.Context, input 
 		if err != nil {
 			return err
 		}
-		return audit.Record(tx, "academic_year.current_changed", "academic_year", target.ID, map[string]any{
+		return audit.Record(tx, "academic_year.current_changed", "academic_year", target.UUID, map[string]any{
 			"year": target.Year, "current_semester": semester,
 		})
 	})

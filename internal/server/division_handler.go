@@ -87,12 +87,12 @@ func (h divisionHandler) auditLogs(c fiber.Ctx) error {
 		return err
 	}
 	filter := division.AuditFilter{PageFilter: page, Action: c.Query("action")}
-	if value := c.Query("topic_id"); value != "" {
+	if value := c.Query("topic_uuid"); value != "" {
 		id, err := uuid.Parse(value)
 		if err != nil || id == uuid.Nil {
 			return mapDivisionError(division.ErrInvalidFilter)
 		}
-		filter.TopicID = &id
+		filter.TopicUUID = &id
 	}
 	result, err := h.monitoring.AuditLogs(c.Context(), profile, c.Params("code"), filter)
 	if err != nil {
@@ -174,7 +174,7 @@ func (h divisionHandler) export(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "private, no-store")
 	c.Set(fiber.HeaderContentType, contentType)
 	c.Set("X-Content-Type-Options", "nosniff")
-	c.Attachment(fmt.Sprintf("sdms-division-%s-%d-semester-%s.%s", report.ScopeDivision.ID, report.Period.Year, semester, format))
+	c.Attachment(fmt.Sprintf("sdms-division-%s-%d-semester-%s.%s", report.ScopeDivision.UUID, report.Period.Year, semester, format))
 	return c.Send(content)
 }
 

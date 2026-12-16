@@ -138,12 +138,12 @@ func (s *UserService) CreateUser(ctx context.Context, input CreateUserInput) (mo
 			}
 			return fmt.Errorf("create user: %w", err)
 		}
-		loaded, err := findUser(tx, user.ID, false)
+		loaded, err := findUser(tx, user.UUID, false)
 		if err != nil {
 			return err
 		}
 		created = loaded
-		return audit.Record(tx, "user.created", "user", user.ID, map[string]any{
+		return audit.Record(tx, "user.created", "user", user.UUID, map[string]any{
 			"is_admin": user.IsAdmin, "is_exec": user.IsExec,
 		})
 	})
@@ -156,7 +156,7 @@ func (s *UserService) CreateUser(ctx context.Context, input CreateUserInput) (mo
 // UpdateUser แก้เฉพาะ field ที่ส่งมาและคงข้อมูลอื่นไว้ตาม semantics ของ PATCH.
 // การปิดบัญชีจะยกเลิก session ส่วนการปิดบัญชีหรือแต่งตั้งเป็นแอดมินจะเอาผู้ใช้
 // ออกจากหัวข้อเปิดที่ยังไม่ได้ส่ง แต่ไม่ลบ submission หรือ assignment ที่ส่งแล้ว.
-func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input UpdateUserInput) (model.User, error) {
+func (s *UserService) UpdateUser(ctx context.Context, userUUID uuid.UUID, input UpdateUserInput) (model.User, error) {
 	input = normalizeUpdateUserInput(input)
 	if err := validateUpdateUserInput(input); err != nil {
 		return model.User{}, err
@@ -171,14 +171,14 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 				return fmt.Errorf("lock administrator changes: %w", err)
 			}
 		}
-		current, err := findUser(tx, userID, true)
+		current, err := findUser(tx, userUUID, true)
 		if err != nil {
 			return err
 		}
 		removesAdmin := (input.IsAdmin != nil && !*input.IsAdmin) || (input.IsActive != nil && !*input.IsActive)
 		if current.IsAdmin && current.DeactivatedAt == nil && removesAdmin {
 			var remaining int64
-			if err := tx.Model(&model.User{}).Where("is_admin AND deactivated_at IS NULL AND uuid <> ?", userID).Count(&remaining).Error; err != nil {
+			if err := tx.Model(&model.User{}).Where("is_admin AND deactivated_at IS NULL AND uuid <> ?", userUUID).Count(&remaining).Error; err != nil {
 				return fmt.Errorf("count remaining active administrators: %w", err)
 			}
 			if remaining == 0 {
@@ -220,7 +220,7 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 		}
 
 		if len(updates) > 0 {
-			if err := tx.Model(&model.User{}).Where("uuid = ?", userID).Updates(updates).Error; err != nil {
+			if err := tx.Model(&model.User{}).Where("uuid = ?", userUUID).Updates(updates).Error; err != nil {
 				if errors.Is(err, gorm.ErrDuplicatedKey) {
 					return ErrUsernameExists
 				}
@@ -229,22 +229,22 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 		}
 
 		if input.IsActive != nil && !*input.IsActive {
-			if err := revokeUserSessions(tx, userID); err != nil {
+			if err := revokeUserSessions(tx, userUUID); err != nil {
 				return err
 			}
 		}
 		if (input.IsActive != nil && !*input.IsActive) || (input.IsAdmin != nil && *input.IsAdmin) {
-			if err := removeOpenUnsubmittedAssignments(tx, userID); err != nil {
+			if err := removeOpenUnsubmittedAssignments(tx, userUUID); err != nil {
 				return err
 			}
 		}
 
-		loaded, err := findUser(tx, userID, false)
+		loaded, err := findUser(tx, userUUID, false)
 		if err != nil {
 			return err
 		}
 		updated = loaded
-		return audit.Record(tx, "user.updated", "user", userID, map[string]any{
+		return audit.Record(tx, "user.updated", "user", userUUID, map[string]any{
 			"changes":        updates,
 			"previous_roles": map[string]any{"is_admin": current.IsAdmin, "is_exec": current.IsExec, "is_active": current.DeactivatedAt == nil},
 		})
@@ -256,7 +256,7 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 }
 
 // ResetPassword เปลี่ยน bcrypt hash และลบ session ทุกตัวของผู้ใช้ใน transaction เดียว.
-func (s *UserService) ResetPassword(ctx context.Context, userID uuid.UUID, password string) error {
+func (s *UserService) ResetPassword(ctx context.Context, userUUID uuid.UUID, password string) error {
 	if err := validatePassword(password); err != nil {
 		return &ValidationError{Field: "password", Message: err.Error()}
 	}
@@ -266,18 +266,18 @@ func (s *UserService) ResetPassword(ctx context.Context, userID uuid.UUID, passw
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := findUser(tx, userID, true); err != nil {
+		if _, err := findUser(tx, userUUID, true); err != nil {
 			return err
 		}
 		if err := tx.Model(&model.User{}).
-			Where("uuid = ?", userID).
+			Where("uuid = ?", userUUID).
 			Update("password_hash", string(passwordHash)).Error; err != nil {
 			return fmt.Errorf("update user password: %w", err)
 		}
-		if err := revokeUserSessions(tx, userID); err != nil {
+		if err := revokeUserSessions(tx, userUUID); err != nil {
 			return err
 		}
-		return audit.Record(tx, "user.password_reset", "user", userID, nil)
+		return audit.Record(tx, "user.password_reset", "user", userUUID, nil)
 	})
 }
 
@@ -393,14 +393,14 @@ func validateRequiredText(field, value string, maximum int) error {
 	return nil
 }
 
-func findUser(db *gorm.DB, userID uuid.UUID, lock bool) (model.User, error) {
+func findUser(db *gorm.DB, userUUID uuid.UUID, lock bool) (model.User, error) {
 	query := db
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 
 	var user model.User
-	if err := query.Where("uuid = ?", userID).Take(&user).Error; err != nil {
+	if err := query.Where("uuid = ?", userUUID).Take(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return model.User{}, ErrUserNotFound
 		}
@@ -434,14 +434,14 @@ func attachUniversalDivisions(db *gorm.DB, users []model.User) error {
 	return nil
 }
 
-func revokeUserSessions(db *gorm.DB, userID uuid.UUID) error {
-	if err := db.Where("user_uuid = ?", userID).Delete(&model.Session{}).Error; err != nil {
+func revokeUserSessions(db *gorm.DB, userUUID uuid.UUID) error {
+	if err := db.Where("user_uuid = ?", userUUID).Delete(&model.Session{}).Error; err != nil {
 		return fmt.Errorf("revoke user sessions: %w", err)
 	}
 	return nil
 }
 
-func removeOpenUnsubmittedAssignments(db *gorm.DB, userID uuid.UUID) error {
+func removeOpenUnsubmittedAssignments(db *gorm.DB, userUUID uuid.UUID) error {
 	// ใช้ correlated NOT EXISTS เพื่อเก็บ assignment ที่มีคำตอบแล้วไว้
 	// จึงไม่ทำให้ประวัติและตัวเลขย้อนหลังของ submission เดิมหายไป.
 	result := db.Exec(`
@@ -456,7 +456,7 @@ func removeOpenUnsubmittedAssignments(db *gorm.DB, userID uuid.UUID) error {
 			WHERE s.topic_uuid = ta.topic_uuid
 			  AND s.user_uuid = ta.user_uuid
 		  )
-	`, userID)
+	`, userUUID)
 	if result.Error != nil {
 		return fmt.Errorf("remove open topic assignments: %w", result.Error)
 	}

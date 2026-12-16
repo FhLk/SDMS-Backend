@@ -24,7 +24,6 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/FhLk/SDMS-Backend/internal/upload"
-	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 )
 
@@ -64,8 +63,8 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	}
 	local := time.Now().In(time.FixedZone("Bangkok", 7*60*60))
 	due := local.Format("2006-01-02")
-	assignees := []uuid.UUID{teacher.ID, other.ID}
-	work, err := topics.Create(ctx, topic.CreateInput{DivisionID: division.ID, CreatedByID: manager.ID, Title: "งานลับ", DueDate: due, IsSecret: true, AssigneeIDs: &assignees,
+	assignees := []uuid.UUID{teacher.UUID, other.UUID}
+	work, err := topics.Create(ctx, topic.CreateInput{DivisionUUID: division.UUID, CreatedByUUID: manager.UUID, Title: "งานลับ", DueDate: due, IsSecret: true, AssigneeUUIDs: &assignees,
 		Fields: []topic.FieldInput{{Position: 1, Type: model.FieldText, Label: "รายละเอียด", Required: true}, {Position: 2, Type: model.FieldFile, Label: "หลักฐาน", Required: true}, {Position: 3, Type: model.FieldLink, Label: "ลิงก์หลักฐาน", Required: true}}})
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +83,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		if session != "" {
 			req.AddCookie(&http.Cookie{Name: "sdms_session", Value: session})
 		}
-		res, err := app.Test(req, fiber.TestConfig{Timeout: 15 * time.Second})
+		res, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,17 +97,17 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		}
 		return res, body
 	}
-	base := "/api/topics/" + work.ID.String()
+	base := "/api/topics/" + work.UUID.String()
 	for _, path := range []string{"/api/me/notifications", base + "/my-draft"} {
 		call("GET", path, "", nil, 401)
 	}
 	call("PATCH", "/api/me", token, map[string]any{"first_name": "ชื่อใหม่", "is_admin": true}, 400)
-	call("PATCH", "/api/me", token, map[string]any{"user_id": other.ID, "first_name": "ชื่อใหม่"}, 400)
+	call("PATCH", "/api/me", token, map[string]any{"user_uuid": other.UUID, "first_name": "ชื่อใหม่"}, 400)
 	_, body := call("PATCH", "/api/me", token, map[string]any{"prefix": "นาย", "first_name": "ชื่อใหม่", "last_name": "ทดสอบ"}, 200)
 	if !bytes.Contains(body, []byte(`"role":"teacher"`)) || bytes.Contains(body, []byte("password_hash")) {
 		t.Fatal("profile leaks or elevates role")
 	}
-	call("POST", "/api/topics", token, map[string]any{"division_id": division.ID, "title": "Unauthorized", "due_date": due, "fields": []map[string]any{{"type": "text", "label": "คำตอบ"}}}, 403)
+	call("POST", "/api/topics", token, map[string]any{"division_uuid": division.UUID, "title": "Unauthorized", "due_date": due, "fields": []map[string]any{{"type": "text", "label": "คำตอบ"}}}, 403)
 	call("GET", "/api/admin/audit-logs", token, nil, 403)
 	call("GET", "/api/divisions/"+division.Code+"/reports", token, nil, 403)
 	_, body = call("GET", "/api/home", token, nil, 200)
@@ -125,7 +124,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	if len(inbox.Data.Items) != 2 || inbox.Data.UnreadCount != 2 {
 		t.Fatalf("inbox: %s", body)
 	}
-	firstNotice := inbox.Data.Items[0].ID
+	firstNotice := inbox.Data.Items[0].UUID
 	call("POST", "/api/me/notifications/"+firstNotice.String()+"/read", otherToken, nil, 404)
 	call("POST", "/api/me/notifications/"+firstNotice.String()+"/read", token, nil, 200)
 	_, body = call("GET", "/api/me/notifications?limit=1&unread_only=true", token, nil, 200)
@@ -136,7 +135,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		t.Fatal("read state did not persist")
 	}
 	newDue := local.AddDate(0, 0, 2).Format("2006-01-02")
-	if _, err := topics.Update(ctx, work.ID, topic.UpdateInput{DueDate: &newDue}); err != nil {
+	if _, err := topics.Update(ctx, work.UUID, topic.UpdateInput{DueDate: &newDue}); err != nil {
 		t.Fatal(err)
 	}
 	_, body = call("GET", "/api/me/notifications", token, nil, 200)
@@ -148,7 +147,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		t.Fatal("unexpected draft")
 	}
 	values := map[string]any{}
-	_, body = call("PUT", base+"/my-draft", token, map[string]any{"values": values, "revision": 0, "user_id": other.ID}, 200)
+	_, body = call("PUT", base+"/my-draft", token, map[string]any{"values": values, "revision": 0, "user_uuid": other.UUID}, 200)
 	if !bytes.Contains(body, []byte(`"revision":1`)) {
 		t.Fatalf("draft revision: %s", body)
 	}
@@ -159,16 +158,16 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	call("PUT", base+"/my-draft", token, map[string]any{"values": values, "revision": 0}, 409)
 	call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 400)
 	_, body = call("GET", "/api/me/pending", token, nil, 200)
-	if !bytes.Contains(body, []byte(work.ID.String())) {
+	if !bytes.Contains(body, []byte(work.UUID.String())) {
 		t.Fatal("draft counted as submitted")
 	}
-	file, err := uploads.Upload(ctx, upload.UploadInput{TopicID: work.ID, FieldID: work.Fields[1].ID, UploadedByID: teacher.ID, OriginalName: "evidence.txt", MimeType: "text/plain", SizeHint: 8, Content: strings.NewReader("evidence")})
+	file, err := uploads.Upload(ctx, upload.UploadInput{TopicUUID: work.UUID, FieldUUID: work.Fields[1].UUID, UploadedByUUID: teacher.UUID, OriginalName: "evidence.txt", MimeType: "text/plain", SizeHint: 8, Content: strings.NewReader("evidence")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	values[work.Fields[1].ID.String()] = []string{file.ID.String()}
+	values[work.Fields[1].UUID.String()] = []string{file.UUID.String()}
 	link := "https://drive.google.com/file/d/secret-evidence/view?usp=sharing"
-	values[work.Fields[2].ID.String()] = link
+	values[work.Fields[2].UUID.String()] = link
 	call("PUT", base+"/my-draft", token, map[string]any{"values": values, "revision": 1}, 200)
 	_, body = call("GET", base+"/my-draft", token, nil, 200)
 	if !bytes.Contains(body, []byte(link)) {
@@ -180,16 +179,16 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	if n, err := uploads.CleanupExpired(ctx); err != nil || n != 0 {
 		t.Fatalf("draft file expired: %d %v", n, err)
 	}
-	call("DELETE", "/api/uploads/"+file.ID.String(), token, nil, 409)
-	_, body = call("GET", "/api/files/"+file.ID.String(), token, nil, 200)
+	call("DELETE", "/api/uploads/"+file.UUID.String(), token, nil, 409)
+	_, body = call("GET", "/api/files/"+file.UUID.String(), token, nil, 200)
 	if string(body) != "evidence" {
 		t.Fatal("draft download differs")
 	}
-	call("GET", "/api/files/"+file.ID.String(), otherToken, nil, 404)
-	values[work.Fields[0].ID.String()] = "งานของฉัน"
-	values[work.Fields[2].ID.String()] = "javascript:alert(1)"
+	call("GET", "/api/files/"+file.UUID.String(), otherToken, nil, 404)
+	values[work.Fields[0].UUID.String()] = "งานของฉัน"
+	values[work.Fields[2].UUID.String()] = "javascript:alert(1)"
 	call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 400)
-	values[work.Fields[2].ID.String()] = link
+	values[work.Fields[2].UUID.String()] = link
 	_, body = call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 200)
 	if !bytes.Contains(body, []byte(link)) {
 		t.Fatalf("submitted link missing: %s", body)
@@ -205,13 +204,13 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	if !bytes.Contains(body, []byte(`"draft":null`)) {
 		t.Fatal("submitted draft not cleared")
 	}
-	values[work.Fields[0].ID.String()] = "แก้ไขงาน"
+	values[work.Fields[0].UUID.String()] = "แก้ไขงาน"
 	_, body = call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 200)
 	json.Unmarshal(body, &submitted)
 	if !submitted.Data.Submission.SubmittedAt.Equal(firstTime) {
 		t.Fatal("first submitted time changed")
 	}
-	call("GET", "/api/files/"+file.ID.String(), otherToken, nil, 403)
+	call("GET", "/api/files/"+file.UUID.String(), otherToken, nil, 403)
 	_, body = call("GET", base, otherToken, nil, 200)
 	if bytes.Contains(body, []byte("แก้ไขงาน")) || bytes.Contains(body, []byte(link)) {
 		t.Fatal("secret answer exposed")
@@ -226,7 +225,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		t.Fatal("filtered portfolio missing own work")
 	}
 	_, body = call("GET", "/api/me/submissions?division=missing", token, nil, 200)
-	if bytes.Contains(body, []byte(work.ID.String())) {
+	if bytes.Contains(body, []byte(work.UUID.String())) {
 		t.Fatal("division filter ignored")
 	}
 	_, body = call("GET", "/api/me/files.zip?division="+division.Code, token, nil, 200)
@@ -234,7 +233,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	if err != nil || len(archive.File) != 1 {
 		t.Fatalf("ZIP export: %v", err)
 	}
-	if _, err := topics.SetOpen(ctx, work.ID, false); err != nil {
+	if _, err := topics.SetOpen(ctx, work.UUID, false); err != nil {
 		t.Fatal(err)
 	}
 	call("PUT", base+"/my-submission", token, map[string]any{"values": values}, 409)

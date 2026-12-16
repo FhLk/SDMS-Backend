@@ -52,24 +52,24 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	service := NewOrganizationService(tx)
-	updated, err := service.SetDivisionHead(context.Background(), divisions[0].Code, users[0].ID)
+	updated, err := service.SetDivisionHead(context.Background(), divisions[0].Code, users[0].UUID)
 	if err != nil {
 		t.Fatalf("SetDivisionHead(first) error = %v", err)
 	}
-	if updated.HeadUser == nil || updated.HeadUser.ID != users[0].ID {
+	if updated.HeadUser == nil || updated.HeadUser.UUID != users[0].UUID {
 		t.Fatalf("head = %+v, want first teacher", updated.HeadUser)
 	}
 
 	// ตั้งคนใหม่ในฝ่ายเดิมต้องแทนที่คนเดิม ไม่เหลือหัวหน้าสองคน.
-	updated, err = service.SetDivisionHead(context.Background(), divisions[0].Code, users[1].ID)
+	updated, err = service.SetDivisionHead(context.Background(), divisions[0].Code, users[1].UUID)
 	if err != nil {
 		t.Fatalf("SetDivisionHead(replace) error = %v", err)
 	}
-	if updated.HeadUser == nil || updated.HeadUser.ID != users[1].ID {
+	if updated.HeadUser == nil || updated.HeadUser.UUID != users[1].UUID {
 		t.Fatalf("replacement head = %+v, want second teacher", updated.HeadUser)
 	}
-	assertDivisionHeadCount(t, tx, users[0].ID, 0)
-	assertDivisionHeadCount(t, tx, users[1].ID, 1)
+	assertDivisionHeadCount(t, tx, users[0].UUID, 0)
+	assertDivisionHeadCount(t, tx, users[1].UUID, 1)
 
 	listedDivisions, err := service.ListDivisions(context.Background())
 	if err != nil {
@@ -77,8 +77,8 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 	foundUpdatedHead := false
 	for _, division := range listedDivisions {
-		if division.ID == divisions[0].ID {
-			foundUpdatedHead = division.HeadUser != nil && division.HeadUser.ID == users[1].ID
+		if division.UUID == divisions[0].UUID {
+			foundUpdatedHead = division.HeadUser != nil && division.HeadUser.UUID == users[1].UUID
 			break
 		}
 	}
@@ -86,15 +86,15 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("ListDivisions() did not preload the updated head: %+v", listedDivisions)
 	}
 
-	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[1].ID)
+	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[1].UUID)
 	if !errors.Is(err, ErrUserAlreadyDivisionHead) {
 		t.Fatalf("assign same user to another division error = %v, want ErrUserAlreadyDivisionHead", err)
 	}
-	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[2].ID)
+	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[2].UUID)
 	if !errors.Is(err, ErrExecutiveCannotHead) {
 		t.Fatalf("assign executive error = %v, want ErrExecutiveCannotHead", err)
 	}
-	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[3].ID)
+	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[3].UUID)
 	if !errors.Is(err, ErrInactiveUserCannotHead) {
 		t.Fatalf("assign inactive user error = %v, want ErrInactiveUserCannotHead", err)
 	}
@@ -117,13 +117,13 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	topic := model.Topic{
-		DivisionID:     divisions[0].ID,
-		AcademicYearID: createdYear.ID,
-		Semester:       1,
-		Title:          "หัวข้อทดสอบ BE-07",
-		DueDate:        time.Now().AddDate(0, 0, 7),
-		IsOpen:         true,
-		CreatedByID:    users[0].ID,
+		DivisionUUID:     divisions[0].UUID,
+		AcademicYearUUID: createdYear.UUID,
+		Semester:         1,
+		Title:            "หัวข้อทดสอบ BE-07",
+		DueDate:          time.Now().AddDate(0, 0, 7),
+		IsOpen:           true,
+		CreatedByUUID:    users[0].UUID,
 	}
 	if err := tx.Create(&topic).Error; err != nil {
 		t.Fatalf("create topic: %v", err)
@@ -184,10 +184,10 @@ func availableIntegrationYear(t *testing.T, db *gorm.DB) int16 {
 	return 0
 }
 
-func assertDivisionHeadCount(t *testing.T, db *gorm.DB, userID uuid.UUID, want int64) {
+func assertDivisionHeadCount(t *testing.T, db *gorm.DB, userUUID uuid.UUID, want int64) {
 	t.Helper()
 	var count int64
-	if err := db.Model(&model.Division{}).Where("head_user_uuid = ?", userID).Count(&count).Error; err != nil {
+	if err := db.Model(&model.Division{}).Where("head_user_uuid = ?", userUUID).Count(&count).Error; err != nil {
 		t.Fatalf("count division heads: %v", err)
 	}
 	if count != want {
