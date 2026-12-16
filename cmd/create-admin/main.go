@@ -54,5 +54,5 @@ func main() {
 		log.Fatalf("create admin failed: %v", err)
 	}
 
-	log.Printf("admin %q created successfully (uuid=%s)", created.Username, created.UUID)
+	log.Printf("admin %q created successfully (uuid=%s)", created.Username, created.ID)
 }

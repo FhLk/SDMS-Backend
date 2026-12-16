@@ -54,7 +54,7 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 		t, tx, divisions[0], firstYear, creator, 1,
 		"ค้นหา 100%_ภาษาไทย "+marker, "2026-10-12", false,
 	)
-	if err := tx.Model(&model.Topic{}).Where("uuid = ?", publicOne.UUID).Update("is_open", false).Error; err != nil {
+	if err := tx.Model(&model.Topic{}).Where("uuid = ?", publicOne.ID).Update("is_open", false).Error; err != nil {
 		t.Fatalf("close first public topic: %v", err)
 	}
 	publicTwo, publicTwoField := createSearchTopic(
@@ -71,43 +71,43 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	)
 
 	publicOneSubmission := createSearchSubmission(
-		t, tx, publicOne.UUID, submitter.UUID,
+		t, tx, publicOne.ID, submitter.ID,
 		`{"note":"ค่าที่กรอกเฉพาะหนึ่ง"}`,
 		time.Date(2026, time.October, 11, 3, 0, 0, 0, time.UTC),
 	)
 	secretOwnSubmission := createSearchSubmission(
-		t, tx, secret.UUID, viewer.UUID,
+		t, tx, secret.ID, viewer.ID,
 		`{"note":"คำตอบลับของฉัน"}`,
 		time.Date(2026, time.October, 12, 3, 0, 0, 0, time.UTC),
 	)
 	secretOtherSubmission := createSearchSubmission(
-		t, tx, secret.UUID, submitter.UUID,
+		t, tx, secret.ID, submitter.ID,
 		`{"note":"คำตอบลับห้ามรั่ว"}`,
 		time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC),
 	)
 	publicTwoSubmission := createSearchSubmission(
-		t, tx, publicTwo.UUID, submitter.UUID,
+		t, tx, publicTwo.ID, submitter.ID,
 		`{"note":"ข้อมูลทั่วไปสอง"}`,
 		time.Date(2026, time.October, 14, 3, 0, 0, 0, time.UTC),
 	)
 
-	publicFile := createSearchFile(t, tx, publicOne.UUID, publicOneField.UUID, submitter.UUID, &publicOneSubmission.UUID,
+	publicFile := createSearchFile(t, tx, publicOne.ID, publicOneField.ID, submitter.ID, &publicOneSubmission.ID,
 		"หลักฐานภาษาไทย "+marker+".pdf", model.FileAttached)
-	_ = createSearchFile(t, tx, publicOne.UUID, publicOneField.UUID, submitter.UUID, nil,
+	_ = createSearchFile(t, tx, publicOne.ID, publicOneField.ID, submitter.ID, nil,
 		"ไฟล์ staged ห้ามค้น "+marker+".txt", model.FileStaged)
-	_ = createSearchFile(t, tx, publicTwo.UUID, publicTwoField.UUID, submitter.UUID, &publicTwoSubmission.UUID,
+	_ = createSearchFile(t, tx, publicTwo.ID, publicTwoField.ID, submitter.ID, &publicTwoSubmission.ID,
 		"เอกสารทั่วไปสอง "+marker+".txt", model.FileAttached)
-	_ = createSearchFile(t, tx, secret.UUID, secretField.UUID, viewer.UUID, &secretOwnSubmission.UUID,
+	_ = createSearchFile(t, tx, secret.ID, secretField.ID, viewer.ID, &secretOwnSubmission.ID,
 		"ไฟล์ลับของฉัน "+marker+".txt", model.FileAttached)
-	_ = createSearchFile(t, tx, secret.UUID, secretField.UUID, submitter.UUID, &secretOtherSubmission.UUID,
+	_ = createSearchFile(t, tx, secret.ID, secretField.ID, submitter.ID, &secretOtherSubmission.ID,
 		"ไฟล์ลับห้ามรั่ว "+marker+".txt", model.FileAttached)
 
 	service := NewService(tx)
 	regularProfile := auth.Profile{User: viewer}
 	creatorProfile := auth.Profile{User: creator}
 	headProfile := auth.Profile{User: head, HeadDivisions: []model.Division{divisions[0]}}
-	executiveProfile := auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: executive.UUID}, IsExec: true}}
-	adminOnlyProfile := auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: viewer.UUID}, IsAdmin: true}}
+	executiveProfile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: executive.ID}, IsExec: true}}
+	adminOnlyProfile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: viewer.ID}, IsAdmin: true}}
 	unrelatedProfile := auth.Profile{User: unrelated}
 
 	regular, err := service.Search(context.Background(), Input{
@@ -119,11 +119,11 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	if regular.Total != 3 || regular.TotalPages != 2 || len(regular.Items) != 2 {
 		t.Fatalf("regular page 1 = %+v, want total=3 pages=2 items=2", regular)
 	}
-	if regular.TopicTotal != 4 || !containsSearchTopic(regular.Topics, topicWithoutAnswers.UUID) {
+	if regular.TopicTotal != 4 || !containsSearchTopic(regular.Topics, topicWithoutAnswers.ID) {
 		t.Fatalf("regular matching topics = total %d topics %+v, want topic without answers", regular.TopicTotal, regular.Topics)
 	}
-	if regular.Items[0].SubmissionUUID != publicTwoSubmission.UUID || regular.Items[1].SubmissionUUID != secretOwnSubmission.UUID {
-		t.Fatalf("regular page 1 order = %v", searchItemUUIDs(regular.Items))
+	if regular.Items[0].SubmissionID != publicTwoSubmission.ID || regular.Items[1].SubmissionID != secretOwnSubmission.ID {
+		t.Fatalf("regular page 1 order = %v", searchItemIDs(regular.Items))
 	}
 	regularSecondPage, err := service.Search(context.Background(), Input{
 		Profile: regularProfile, Query: marker, Page: 2, PageSize: 2,
@@ -131,59 +131,59 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Search(regular page 2) error = %v", err)
 	}
-	if regularSecondPage.Total != 3 || len(regularSecondPage.Items) != 1 || regularSecondPage.Items[0].SubmissionUUID != publicOneSubmission.UUID {
+	if regularSecondPage.Total != 3 || len(regularSecondPage.Items) != 1 || regularSecondPage.Items[0].SubmissionID != publicOneSubmission.ID {
 		t.Fatalf("regular page 2 = %+v", regularSecondPage)
 	}
 	if regularSecondPage.Items[0].Topic.IsOpen {
 		t.Fatal("closed topic was omitted or returned as open")
 	}
-	if len(regularSecondPage.Items[0].Files) != 1 || regularSecondPage.Items[0].Files[0].UUID != publicFile.UUID {
-		t.Fatalf("public search files = %+v, want only attached file %s", regularSecondPage.Items[0].Files, publicFile.UUID)
+	if len(regularSecondPage.Items[0].Files) != 1 || regularSecondPage.Items[0].Files[0].ID != publicFile.ID {
+		t.Fatalf("public search files = %+v, want only attached file %s", regularSecondPage.Items[0].Files, publicFile.ID)
 	}
 
 	assertSearchVisible(t, service, creatorProfile, marker, []uuid.UUID{
-		publicOneSubmission.UUID, publicTwoSubmission.UUID, secretOwnSubmission.UUID, secretOtherSubmission.UUID,
+		publicOneSubmission.ID, publicTwoSubmission.ID, secretOwnSubmission.ID, secretOtherSubmission.ID,
 	})
 	assertSearchVisible(t, service, headProfile, marker, []uuid.UUID{
-		publicOneSubmission.UUID, publicTwoSubmission.UUID, secretOwnSubmission.UUID, secretOtherSubmission.UUID,
+		publicOneSubmission.ID, publicTwoSubmission.ID, secretOwnSubmission.ID, secretOtherSubmission.ID,
 	})
 	assertSearchVisible(t, service, executiveProfile, marker, []uuid.UUID{
-		publicOneSubmission.UUID, publicTwoSubmission.UUID, secretOwnSubmission.UUID, secretOtherSubmission.UUID,
+		publicOneSubmission.ID, publicTwoSubmission.ID, secretOwnSubmission.ID, secretOtherSubmission.ID,
 	})
 	assertSearchVisible(t, service, adminOnlyProfile, marker, []uuid.UUID{
-		publicOneSubmission.UUID, publicTwoSubmission.UUID, secretOwnSubmission.UUID,
+		publicOneSubmission.ID, publicTwoSubmission.ID, secretOwnSubmission.ID,
 	})
 	assertSearchVisible(t, service, unrelatedProfile, marker, []uuid.UUID{
-		publicOneSubmission.UUID, publicTwoSubmission.UUID,
+		publicOneSubmission.ID, publicTwoSubmission.ID,
 	})
 
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: "100%_ภาษาไทย"}, publicOneSubmission.UUID)
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: "ค่าที่กรอกเฉพาะหนึ่ง"}, publicOneSubmission.UUID)
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: "หลักฐานภาษาไทย " + marker}, publicOneSubmission.UUID)
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: "100%_ภาษาไทย"}, publicOneSubmission.ID)
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: "ค่าที่กรอกเฉพาะหนึ่ง"}, publicOneSubmission.ID)
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: "หลักฐานภาษาไทย " + marker}, publicOneSubmission.ID)
 	assertSearchOne(t, service, Input{
-		Profile: regularProfile, Query: divisions[1].Name, Year: &secondYear.Year, By: &submitter.UUID,
-	}, publicTwoSubmission.UUID)
+		Profile: regularProfile, Query: divisions[1].Name, Year: &secondYear.Year, By: &submitter.ID,
+	}, publicTwoSubmission.ID)
 	assertSearchOne(t, service, Input{
 		Profile: regularProfile, Query: submitter.FullName, Year: &secondYear.Year,
-	}, publicTwoSubmission.UUID)
+	}, publicTwoSubmission.ID)
 
 	assertSearchEmpty(t, service, Input{Profile: regularProfile, Query: "คำตอบลับห้ามรั่ว"})
 	assertSearchEmpty(t, service, Input{Profile: regularProfile, Query: "ไฟล์ลับห้ามรั่ว " + marker})
 	assertSearchEmpty(t, service, Input{Profile: regularProfile, Query: "ไฟล์ staged ห้ามค้น " + marker})
-	assertSearchOne(t, service, Input{Profile: creatorProfile, Query: "คำตอบลับห้ามรั่ว"}, secretOtherSubmission.UUID)
-	assertSearchOne(t, service, Input{Profile: creatorProfile, Query: "ไฟล์ลับห้ามรั่ว " + marker}, secretOtherSubmission.UUID)
+	assertSearchOne(t, service, Input{Profile: creatorProfile, Query: "คำตอบลับห้ามรั่ว"}, secretOtherSubmission.ID)
+	assertSearchOne(t, service, Input{Profile: creatorProfile, Query: "ไฟล์ลับห้ามรั่ว " + marker}, secretOtherSubmission.ID)
 
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, Division: divisions[1].Code}, publicTwoSubmission.UUID)
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, Year: &secondYear.Year}, publicTwoSubmission.UUID)
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, Division: divisions[1].Code}, publicTwoSubmission.ID)
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, Year: &secondYear.Year}, publicTwoSubmission.ID)
 	semesterTwo := int16(2)
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, Semester: &semesterTwo}, publicTwoSubmission.UUID)
-	assertSearchVisibleWithInput(t, service, Input{Profile: regularProfile, Query: marker, By: &submitter.UUID}, []uuid.UUID{
-		publicOneSubmission.UUID, publicTwoSubmission.UUID,
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, Semester: &semesterTwo}, publicTwoSubmission.ID)
+	assertSearchVisibleWithInput(t, service, Input{Profile: regularProfile, Query: marker, By: &submitter.ID}, []uuid.UUID{
+		publicOneSubmission.ID, publicTwoSubmission.ID,
 	})
-	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, By: &viewer.UUID}, secretOwnSubmission.UUID)
+	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, By: &viewer.ID}, secretOwnSubmission.ID)
 
 	secretTitleForRegular, err := service.Search(context.Background(), Input{
-		Profile: regularProfile, Query: secret.Title, By: &submitter.UUID,
+		Profile: regularProfile, Query: secret.Title, By: &submitter.ID,
 	})
 	if err != nil {
 		t.Fatalf("Search(secret title by another submitter) error = %v", err)
@@ -192,12 +192,12 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("secret submitter filter leaked results: %+v", secretTitleForRegular)
 	}
 	secretTitleForOwner, err := service.Search(context.Background(), Input{
-		Profile: creatorProfile, Query: secret.Title, By: &submitter.UUID,
+		Profile: creatorProfile, Query: secret.Title, By: &submitter.ID,
 	})
 	if err != nil {
 		t.Fatalf("Search(secret title as creator) error = %v", err)
 	}
-	if secretTitleForOwner.Total != 1 || secretTitleForOwner.TopicTotal != 1 || len(secretTitleForOwner.Topics) != 1 || secretTitleForOwner.Topics[0].UUID != secret.UUID {
+	if secretTitleForOwner.Total != 1 || secretTitleForOwner.TopicTotal != 1 || len(secretTitleForOwner.Topics) != 1 || secretTitleForOwner.Topics[0].ID != secret.ID {
 		t.Fatalf("creator secret topic results = %+v", secretTitleForOwner)
 	}
 }
@@ -249,14 +249,14 @@ func createSearchTopic(
 		t.Fatalf("parse due date: %v", err)
 	}
 	topic := model.Topic{
-		DivisionUUID: division.UUID, AcademicYearUUID: year.UUID, Semester: semester,
-		Title: title, DueDate: due, IsOpen: true, IsSecret: secret, CreatedByUUID: creator.UUID,
+		DivisionID: division.ID, AcademicYearID: year.ID, Semester: semester,
+		Title: title, DueDate: due, IsOpen: true, IsSecret: secret, CreatedByID: creator.ID,
 	}
 	if err := db.Create(&topic).Error; err != nil {
 		t.Fatalf("create topic %q: %v", title, err)
 	}
 	field := model.TopicField{
-		TopicUUID: topic.UUID, Position: 1, Type: model.FieldFile,
+		TopicID: topic.ID, Position: 1, Type: model.FieldFile,
 		Label: "ไฟล์หลักฐาน", Required: false, Options: datatypes.JSON(`[]`),
 	}
 	if err := db.Create(&field).Error; err != nil {
@@ -265,10 +265,10 @@ func createSearchTopic(
 	return topic, field
 }
 
-func createSearchSubmission(t *testing.T, db *gorm.DB, topicUUID, userUUID uuid.UUID, values string, submittedAt time.Time) model.Submission {
+func createSearchSubmission(t *testing.T, db *gorm.DB, topicID, userID uuid.UUID, values string, submittedAt time.Time) model.Submission {
 	t.Helper()
 	submission := model.Submission{
-		TopicUUID: topicUUID, UserUUID: userUUID, Values: datatypes.JSON(values),
+		TopicID: topicID, UserID: userID, Values: datatypes.JSON(values),
 		SubmittedAt: submittedAt, UpdatedAt: submittedAt,
 	}
 	if err := db.Create(&submission).Error; err != nil {
@@ -280,14 +280,14 @@ func createSearchSubmission(t *testing.T, db *gorm.DB, topicUUID, userUUID uuid.
 func createSearchFile(
 	t *testing.T,
 	db *gorm.DB,
-	topicUUID, fieldUUID, uploadedByUUID uuid.UUID,
-	submissionUUID *uuid.UUID,
+	topicID, fieldID, uploadedByID uuid.UUID,
+	submissionID *uuid.UUID,
 	originalName, status string,
 ) model.File {
 	t.Helper()
 	file := model.File{
-		TopicUUID: topicUUID, FieldUUID: fieldUUID, SubmissionUUID: submissionUUID,
-		UploadedByUUID: uploadedByUUID, ObjectKey: "be17/" + uuid.NewString(),
+		TopicID: topicID, FieldID: fieldID, SubmissionID: submissionID,
+		UploadedByID: uploadedByID, ObjectKey: "be17/" + uuid.NewString(),
 		OriginalName: originalName, MimeType: "application/octet-stream", SizeBytes: 10, Status: status,
 	}
 	if err := db.Create(&file).Error; err != nil {
@@ -302,8 +302,8 @@ func assertSearchOne(t *testing.T, service *Service, input Input, want uuid.UUID
 	if err != nil {
 		t.Fatalf("Search(%+v) error = %v", input, err)
 	}
-	if result.Total != 1 || len(result.Items) != 1 || result.Items[0].SubmissionUUID != want {
-		t.Fatalf("Search(%+v) = total %d items %v, want %s", input, result.Total, searchItemUUIDs(result.Items), want)
+	if result.Total != 1 || len(result.Items) != 1 || result.Items[0].SubmissionID != want {
+		t.Fatalf("Search(%+v) = total %d items %v, want %s", input, result.Total, searchItemIDs(result.Items), want)
 	}
 }
 
@@ -330,7 +330,7 @@ func assertSearchVisibleWithInput(t *testing.T, service *Service, input Input, w
 	if err != nil {
 		t.Fatalf("Search(%+v) error = %v", input, err)
 	}
-	got := searchItemUUIDs(result.Items)
+	got := searchItemIDs(result.Items)
 	sort.Slice(got, func(left, right int) bool { return got[left].String() < got[right].String() })
 	sort.Slice(want, func(left, right int) bool { return want[left].String() < want[right].String() })
 	if result.Total != int64(len(want)) || len(got) != len(want) {
@@ -343,17 +343,17 @@ func assertSearchVisibleWithInput(t *testing.T, service *Service, input Input, w
 	}
 }
 
-func searchItemUUIDs(items []Item) []uuid.UUID {
+func searchItemIDs(items []Item) []uuid.UUID {
 	values := make([]uuid.UUID, 0, len(items))
 	for _, item := range items {
-		values = append(values, item.SubmissionUUID)
+		values = append(values, item.SubmissionID)
 	}
 	return values
 }
 
-func containsSearchTopic(topics []Topic, topicUUID uuid.UUID) bool {
+func containsSearchTopic(topics []Topic, topicID uuid.UUID) bool {
 	for _, topic := range topics {
-		if topic.UUID == topicUUID {
+		if topic.ID == topicID {
 			return true
 		}
 	}

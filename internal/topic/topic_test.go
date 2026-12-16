@@ -11,10 +11,10 @@ import (
 
 func TestValidateCreateInputAcceptsAllFieldTypes(t *testing.T) {
 	input := normalizeCreateInput(CreateInput{
-		DivisionUUID:  uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb10001"),
-		CreatedByUUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb10002"),
-		Title:         " แบบรายงานประจำเดือน ",
-		DueDate:       " 2026-10-31 ",
+		DivisionID:  uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb10001"),
+		CreatedByID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb10002"),
+		Title:       " แบบรายงานประจำเดือน ",
+		DueDate:     " 2026-10-31 ",
 		Fields: []FieldInput{
 			{Type: model.FieldText, Label: " ชื่อกิจกรรม ", Required: true},
 			{Type: model.FieldPara, Label: "รายละเอียด"},
@@ -47,11 +47,11 @@ func TestValidateCreateInputAcceptsAllFieldTypes(t *testing.T) {
 
 func TestValidateCreateInputReportsExactFieldPath(t *testing.T) {
 	valid := CreateInput{
-		DivisionUUID:  uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb20001"),
-		CreatedByUUID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb20002"),
-		Title:         "หัวข้อทดสอบ",
-		DueDate:       "2026-10-31",
-		Fields:        []FieldInput{{Position: 1, Type: model.FieldText, Label: "ข้อความ"}},
+		DivisionID:  uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb20001"),
+		CreatedByID: uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb20002"),
+		Title:       "หัวข้อทดสอบ",
+		DueDate:     "2026-10-31",
+		Fields:      []FieldInput{{Position: 1, Type: model.FieldText, Label: "ข้อความ"}},
 	}
 
 	tests := []struct {
@@ -97,17 +97,17 @@ func TestValidateCreateInputReportsExactFieldPath(t *testing.T) {
 		{
 			name: "empty assignee list",
 			mutate: func(input *CreateInput) {
-				input.AssigneeUUIDs = assigneeUUIDsPointer([]uuid.UUID{})
+				input.AssigneeIDs = assigneeIDsPointer([]uuid.UUID{})
 			},
-			wantField: "assignee_uuids",
+			wantField: "assignee_ids",
 		},
 		{
 			name: "duplicate assignee",
 			mutate: func(input *CreateInput) {
-				userUUID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb20003")
-				input.AssigneeUUIDs = assigneeUUIDsPointer([]uuid.UUID{userUUID, userUUID})
+				userID := uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6fb20003")
+				input.AssigneeIDs = assigneeIDsPointer([]uuid.UUID{userID, userID})
 			},
-			wantField: "assignee_uuids[1]",
+			wantField: "assignee_ids[1]",
 		},
 	}
 
@@ -126,4 +126,4 @@ func TestValidateCreateInputReportsExactFieldPath(t *testing.T) {
 	}
 }
 
-func assigneeUUIDsPointer(value []uuid.UUID) *[]uuid.UUID { return &value }
+func assigneeIDsPointer(value []uuid.UUID) *[]uuid.UUID { return &value }

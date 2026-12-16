@@ -10,20 +10,20 @@ import (
 )
 
 func TestBuildPersonalCountsStatusesAndDivisions(t *testing.T) {
-	firstDivision := model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "aca", SortOrder: 1}
-	secondDivision := model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "bud", SortOrder: 2}
+	firstDivision := model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "aca", SortOrder: 1}
+	secondDivision := model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "bud", SortOrder: 2}
 	dueToday := time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC)
 	dueYesterday := time.Date(2026, time.October, 12, 0, 0, 0, 0, time.UTC)
 	onTime := time.Date(2026, time.October, 12, 16, 59, 0, 0, time.UTC)
 	late := time.Date(2026, time.October, 12, 17, 0, 0, 0, time.UTC)
-	onTimeUUID := uuid.New()
-	lateUUID := uuid.New()
+	onTimeID := uuid.New()
+	lateID := uuid.New()
 
 	personal := buildPersonal([]assignmentRow{
-		assignmentFixture(firstDivision, "ส่งทัน", dueYesterday, &onTimeUUID, &onTime),
+		assignmentFixture(firstDivision, "ส่งทัน", dueYesterday, &onTimeID, &onTime),
 		assignmentFixture(firstDivision, "เลยกำหนด", dueYesterday, nil, nil),
 		assignmentFixture(secondDivision, "ยังไม่ส่ง", dueToday, nil, nil),
-		assignmentFixture(secondDivision, "ส่งช้า", dueYesterday, &lateUUID, &late),
+		assignmentFixture(secondDivision, "ส่งช้า", dueYesterday, &lateID, &late),
 	}, []model.Division{firstDivision, secondDivision}, time.Date(2026, time.October, 13, 12, 0, 0, 0, bangkokLocation))
 
 	want := Counts{TopicCount: 4, RequiredCount: 4, SubmittedCount: 2, PendingCount: 1, OverdueCount: 1}
@@ -45,12 +45,12 @@ func TestBuildPersonalCountsStatusesAndDivisions(t *testing.T) {
 }
 
 func TestBuildPersonalKeepsOnlyFiveMostRecentSubmissions(t *testing.T) {
-	division := model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "aca"}
+	division := model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "aca"}
 	rows := make([]assignmentRow, 0, 6)
 	for index := 0; index < 6; index++ {
-		submissionUUID := uuid.New()
+		submissionID := uuid.New()
 		submittedAt := time.Date(2026, time.October, index+1, 0, 0, 0, 0, time.UTC)
-		rows = append(rows, assignmentFixture(division, fmt.Sprintf("หัวข้อ %d", index), submittedAt, &submissionUUID, &submittedAt))
+		rows = append(rows, assignmentFixture(division, fmt.Sprintf("หัวข้อ %d", index), submittedAt, &submissionID, &submittedAt))
 	}
 	personal := buildPersonal(rows, []model.Division{division}, time.Now())
 	if len(personal.RecentSubmissions) != 5 {
@@ -75,19 +75,19 @@ func TestSumDivisionCounts(t *testing.T) {
 	}
 }
 
-func assignmentFixture(division model.Division, title string, dueDate time.Time, submissionUUID *uuid.UUID, submittedAt *time.Time) assignmentRow {
+func assignmentFixture(division model.Division, title string, dueDate time.Time, submissionID *uuid.UUID, submittedAt *time.Time) assignmentRow {
 	return assignmentRow{
-		TopicUUID:        uuid.New(),
+		TopicID:          uuid.New(),
 		Title:            title,
 		DueDate:          dueDate,
-		DivisionUUID:     division.UUID,
+		DivisionID:       division.ID,
 		DivisionCode:     division.Code,
 		DivisionName:     division.Name,
 		DivisionShort:    division.ShortName,
 		DivisionOrder:    division.SortOrder,
 		AcademicYear:     2569,
 		Semester:         1,
-		SubmissionUUID:   submissionUUID,
+		SubmissionID:     submissionID,
 		SubmittedAt:      submittedAt,
 		SubmissionUpdate: submittedAt,
 	}

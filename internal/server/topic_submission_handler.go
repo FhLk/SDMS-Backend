@@ -13,7 +13,7 @@ import (
 )
 
 type topicSubmissionUserResponse struct {
-	UUID      uuid.UUID `json:"uuid"`
+	ID        uuid.UUID `json:"user_id"`
 	Username  string    `json:"username"`
 	Prefix    string    `json:"prefix"`
 	FirstName string    `json:"first_name"`
@@ -22,13 +22,13 @@ type topicSubmissionUserResponse struct {
 }
 
 type topicSubmissionRowResponse struct {
-	User           topicSubmissionUserResponse `json:"user"`
-	SubmissionUUID *uuid.UUID                  `json:"submission_uuid"`
-	Values         json.RawMessage             `json:"values"`
-	Files          []submissionFileResponse    `json:"files"`
-	Status         string                      `json:"status"`
-	SubmittedAt    *time.Time                  `json:"submitted_at"`
-	UpdatedAt      *time.Time                  `json:"updated_at"`
+	User         topicSubmissionUserResponse `json:"user"`
+	SubmissionID *uuid.UUID                  `json:"submission_id"`
+	Values       json.RawMessage             `json:"values"`
+	Files        []submissionFileResponse    `json:"files"`
+	Status       string                      `json:"status"`
+	SubmittedAt  *time.Time                  `json:"submitted_at"`
+	UpdatedAt    *time.Time                  `json:"updated_at"`
 }
 
 type topicSubmissionTableResponse struct {
@@ -45,11 +45,11 @@ func (h submissionHandler) listTopicTable(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	topicUUID, err := parseTopicUUID(c)
+	topicID, err := parseTopicID(c)
 	if err != nil {
 		return err
 	}
-	table, err := h.service.ListTopicTable(c.Context(), topicUUID, profile, c.Query("status"))
+	table, err := h.service.ListTopicTable(c.Context(), topicID, profile, c.Query("status"))
 	if err != nil {
 		return mapSubmissionError(err)
 	}
@@ -70,11 +70,11 @@ func (h submissionHandler) listPendingNames(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	topicUUID, err := parseTopicUUID(c)
+	topicID, err := parseTopicID(c)
 	if err != nil {
 		return err
 	}
-	users, err := h.service.ListPendingNames(c.Context(), topicUUID, profile)
+	users, err := h.service.ListPendingNames(c.Context(), topicID, profile)
 	if err != nil {
 		return mapSubmissionError(err)
 	}
@@ -85,10 +85,10 @@ func (h submissionHandler) listPendingNames(c fiber.Ctx) error {
 	return ResponseSuccess(c, response)
 }
 
-func newTopicSubmissionTableResponse(table submission.TopicTable, includeAssigneeUUIDs bool) (topicSubmissionTableResponse, error) {
+func newTopicSubmissionTableResponse(table submission.TopicTable, includeAssigneeIDs bool) (topicSubmissionTableResponse, error) {
 	var topicValue topicResponse
 	var err error
-	if includeAssigneeUUIDs {
+	if includeAssigneeIDs {
 		topicValue, err = newManagedTopicResponse(table.Topic)
 	} else {
 		topicValue, err = newTopicResponse(table.Topic)
@@ -103,13 +103,13 @@ func newTopicSubmissionTableResponse(table submission.TopicTable, includeAssigne
 			files = append(files, newSubmissionFileResponse(file))
 		}
 		rows = append(rows, topicSubmissionRowResponse{
-			User:           newTopicSubmissionUserResponse(row.User),
-			SubmissionUUID: row.SubmissionUUID,
-			Values:         json.RawMessage(row.Values),
-			Files:          files,
-			Status:         row.Status,
-			SubmittedAt:    row.SubmittedAt,
-			UpdatedAt:      row.UpdatedAt,
+			User:         newTopicSubmissionUserResponse(row.User),
+			SubmissionID: row.SubmissionID,
+			Values:       json.RawMessage(row.Values),
+			Files:        files,
+			Status:       row.Status,
+			SubmittedAt:  row.SubmittedAt,
+			UpdatedAt:    row.UpdatedAt,
 		})
 	}
 	return topicSubmissionTableResponse{Topic: topicValue, Rows: rows}, nil
@@ -117,7 +117,7 @@ func newTopicSubmissionTableResponse(table submission.TopicTable, includeAssigne
 
 func newTopicSubmissionUserResponse(user model.User) topicSubmissionUserResponse {
 	return topicSubmissionUserResponse{
-		UUID:      user.UUID,
+		ID:        user.ID,
 		Username:  user.Username,
 		Prefix:    user.Prefix,
 		FirstName: user.FirstName,
@@ -128,8 +128,8 @@ func newTopicSubmissionUserResponse(user model.User) topicSubmissionUserResponse
 
 func newSubmissionFileResponse(file model.File) submissionFileResponse {
 	return submissionFileResponse{
-		UUID:         file.UUID,
-		FieldUUID:    file.FieldUUID,
+		ID:           file.ID,
+		FieldID:      file.FieldID,
 		OriginalName: file.OriginalName,
 		MimeType:     file.MimeType,
 		SizeBytes:    file.SizeBytes,

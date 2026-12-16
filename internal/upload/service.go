@@ -40,13 +40,13 @@ var (
 )
 
 type UploadInput struct {
-	TopicUUID      uuid.UUID
-	FieldUUID      uuid.UUID
-	UploadedByUUID uuid.UUID
-	OriginalName   string
-	MimeType       string
-	SizeHint       int64
-	Content        io.Reader
+	TopicID      uuid.UUID `gorm:"column:topic_uuid"`
+	FieldID      uuid.UUID `gorm:"column:field_uuid"`
+	UploadedByID uuid.UUID `gorm:"column:uploaded_by_uuid"`
+	OriginalName string
+	MimeType     string
+	SizeHint     int64
+	Content      io.Reader
 }
 
 type Service struct {
@@ -72,7 +72,7 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, er
 		return model.File{}, err
 	}
 
-	target, err := s.loadTarget(ctx, input.TopicUUID, input.FieldUUID, input.UploadedByUUID)
+	target, err := s.loadTarget(ctx, input.TopicID, input.FieldID, input.UploadedByID)
 	if err != nil {
 		return model.File{}, err
 	}
@@ -81,7 +81,7 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, er
 		return model.File{}, err
 	}
 
-	fileUUID, err := uuid.NewV7()
+	fileID, err := uuid.NewV7()
 	if err != nil {
 		return model.File{}, fmt.Errorf("generate upload UUID: %w", err)
 	}
@@ -94,26 +94,26 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, er
 		_ = os.Remove(stagedContent.Name())
 	}()
 
-	storageName := fileUUID.String() + safeExtension(input.OriginalName)
+	storageName := fileID.String() + safeExtension(input.OriginalName)
 	objectKey, err := s.store.Put(ctx, folderID, storageName, input.MimeType, actualSize, stagedContent)
 	if err != nil {
 		return model.File{}, err
 	}
 
 	result := model.File{
-		UUIDModel:      model.UUIDModel{UUID: fileUUID},
-		TopicUUID:      input.TopicUUID,
-		FieldUUID:      input.FieldUUID,
-		UploadedByUUID: input.UploadedByUUID,
-		ObjectKey:      objectKey,
-		OriginalName:   input.OriginalName,
-		MimeType:       input.MimeType,
-		SizeBytes:      actualSize,
-		Status:         model.FileStaged,
+		IDModel:      model.IDModel{ID: fileID},
+		TopicID:      input.TopicID,
+		FieldID:      input.FieldID,
+		UploadedByID: input.UploadedByID,
+		ObjectKey:    objectKey,
+		OriginalName: input.OriginalName,
+		MimeType:     input.MimeType,
+		SizeBytes:    actualSize,
+		Status:       model.FileStaged,
 	}
 	// ตรวจสถานะซ้ำใน transaction ป้องกันหัวข้อปิดหรือ field ถูกซ่อนระหว่าง upload ไป storage.
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := validateTarget(tx, input.TopicUUID, input.FieldUUID, input.UploadedByUUID, true); err != nil {
+		if err := validateTarget(tx, input.TopicID, input.FieldID, input.UploadedByID, true); err != nil {
 			return err
 		}
 		if err := tx.Create(&result).Error; err != nil {
@@ -128,20 +128,20 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, er
 }
 
 // Delete ใช้ row lock กัน BE-12 นำไฟล์ไป attach พร้อมกับการลบไฟล์ staged.
-func (s *Service) Delete(ctx context.Context, fileUUID, userUUID uuid.UUID) error {
-	if fileUUID == uuid.Nil || userUUID == uuid.Nil {
+func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
+	if fileID == uuid.Nil || userID == uuid.Nil {
 		return ErrInvalidUpload
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var file model.File
-		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", fileUUID).Limit(1).Find(&file)
+		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", fileID).Limit(1).Find(&file)
 		if query.Error != nil {
 			return fmt.Errorf("find uploaded file: %w", query.Error)
 		}
 		if query.RowsAffected == 0 {
 			return ErrFileNotFound
 		}
-		if file.UploadedByUUID != userUUID {
+		if file.UploadedByID != userID {
 			return ErrFileForbidden
 		}
 		switch file.Status {
@@ -151,7 +151,7 @@ func (s *Service) Delete(ctx context.Context, fileUUID, userUUID uuid.UUID) erro
 			return ErrFileAttached
 		case model.FileStaged:
 			var reserved int64
-			if err := tx.Model(&model.DraftFile{}).Where("file_uuid = ?", file.UUID).Count(&reserved).Error; err != nil {
+			if err := tx.Model(&model.DraftFile{}).Where("file_uuid = ?", file.ID).Count(&reserved).Error; err != nil {
 				return err
 			}
 			if reserved > 0 {
@@ -218,33 +218,33 @@ type uploadTarget struct {
 	topic model.Topic
 }
 
-func (s *Service) loadTarget(ctx context.Context, topicUUID, fieldUUID, userUUID uuid.UUID) (uploadTarget, error) {
-	if topicUUID == uuid.Nil || fieldUUID == uuid.Nil || userUUID == uuid.Nil {
+func (s *Service) loadTarget(ctx context.Context, topicID, fieldID, userID uuid.UUID) (uploadTarget, error) {
+	if topicID == uuid.Nil || fieldID == uuid.Nil || userID == uuid.Nil {
 		return uploadTarget{}, ErrInvalidUpload
 	}
 	var topic model.Topic
 	query := s.db.WithContext(ctx).
 		Preload("AcademicYear").Preload("Division").
-		Where("uuid = ?", topicUUID).Limit(1).Find(&topic)
+		Where("uuid = ?", topicID).Limit(1).Find(&topic)
 	if query.Error != nil {
 		return uploadTarget{}, fmt.Errorf("find upload topic: %w", query.Error)
 	}
 	if query.RowsAffected == 0 {
 		return uploadTarget{}, ErrTopicNotFound
 	}
-	if err := validateTarget(s.db.WithContext(ctx), topicUUID, fieldUUID, userUUID, false); err != nil {
+	if err := validateTarget(s.db.WithContext(ctx), topicID, fieldID, userID, false); err != nil {
 		return uploadTarget{}, err
 	}
 	return uploadTarget{topic: topic}, nil
 }
 
-func validateTarget(db *gorm.DB, topicUUID, fieldUUID, userUUID uuid.UUID, lock bool) error {
+func validateTarget(db *gorm.DB, topicID, fieldID, userID uuid.UUID, lock bool) error {
 	var topic model.Topic
 	query := db
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "SHARE"})
 	}
-	result := query.Select("uuid", "is_open").Where("uuid = ?", topicUUID).Limit(1).Find(&topic)
+	result := query.Select("uuid", "is_open").Where("uuid = ?", topicID).Limit(1).Find(&topic)
 	if result.Error != nil {
 		return fmt.Errorf("validate upload topic: %w", result.Error)
 	}
@@ -257,7 +257,7 @@ func validateTarget(db *gorm.DB, topicUUID, fieldUUID, userUUID uuid.UUID, lock 
 
 	var field model.TopicField
 	result = db.Select("uuid", "type", "hidden_at").
-		Where("uuid = ? AND topic_uuid = ?", fieldUUID, topicUUID).Limit(1).Find(&field)
+		Where("uuid = ? AND topic_uuid = ?", fieldID, topicID).Limit(1).Find(&field)
 	if result.Error != nil {
 		return fmt.Errorf("validate upload field: %w", result.Error)
 	}
@@ -270,7 +270,7 @@ func validateTarget(db *gorm.DB, topicUUID, fieldUUID, userUUID uuid.UUID, lock 
 
 	var assigneeCount int64
 	if err := db.Model(&model.TopicAssignee{}).
-		Where("topic_uuid = ? AND user_uuid = ?", topicUUID, userUUID).
+		Where("topic_uuid = ? AND user_uuid = ?", topicID, userID).
 		Where("user_uuid IN (?)", db.Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
 		Count(&assigneeCount).Error; err != nil {
 		return fmt.Errorf("validate upload assignee: %w", err)
@@ -292,7 +292,7 @@ func (s *Service) ensureFolderHierarchy(ctx context.Context, target *uploadTarge
 		return "", err
 	}
 	// ใช้ UUID เป็น prefix ของหัวข้อเพื่อให้คงที่แม้เปลี่ยนชื่อ และไม่ชนกับหัวข้อชื่อซ้ำ.
-	return s.store.EnsureFolder(ctx, divisionID, target.topic.UUID.String())
+	return s.store.EnsureFolder(ctx, divisionID, target.topic.ID.String())
 }
 
 func (s *Service) trashAfterRejectedUpload(ctx context.Context, objectID string, cause error) error {
@@ -303,7 +303,7 @@ func (s *Service) trashAfterRejectedUpload(ctx context.Context, objectID string,
 }
 
 func validateUploadInput(input UploadInput) error {
-	if input.TopicUUID == uuid.Nil || input.FieldUUID == uuid.Nil || input.UploadedByUUID == uuid.Nil || input.Content == nil {
+	if input.TopicID == uuid.Nil || input.FieldID == uuid.Nil || input.UploadedByID == uuid.Nil || input.Content == nil {
 		return ErrInvalidUpload
 	}
 	if input.OriginalName == "" || utf8.RuneCountInString(input.OriginalName) > 255 {

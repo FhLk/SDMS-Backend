@@ -21,10 +21,10 @@ func TestLinkFieldsMigrationUpgradesExistingConstraintPostgreSQL(t *testing.T) {
 	if err := db.First(&division).Error; err != nil {
 		t.Fatal(err)
 	}
-	assignees := []uuid.UUID{user.UUID}
+	assignees := []uuid.UUID{user.ID}
 	work, err := topic.NewService(db).Create(context.Background(), topic.CreateInput{
-		DivisionUUID: division.UUID, CreatedByUUID: user.UUID, Title: "Existing work", DueDate: "2099-12-31",
-		AssigneeUUIDs: &assignees, Fields: []topic.FieldInput{{Position: 1, Type: model.FieldText, Label: "Existing field", Required: true}},
+		DivisionID: division.ID, CreatedByID: user.ID, Title: "Existing work", DueDate: "2099-12-31",
+		AssigneeIDs: &assignees, Fields: []topic.FieldInput{{Position: 1, Type: model.FieldText, Label: "Existing field", Required: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -40,10 +40,10 @@ func TestLinkFieldsMigrationUpgradesExistingConstraintPostgreSQL(t *testing.T) {
 		}
 	}
 	var existing model.TopicField
-	if err := db.First(&existing, "uuid=?", work.Fields[0].UUID).Error; err != nil || existing.Type != model.FieldText || existing.Label != "Existing field" {
+	if err := db.First(&existing, "uuid=?", work.Fields[0].ID).Error; err != nil || existing.Type != model.FieldText || existing.Label != "Existing field" {
 		t.Fatalf("existing field changed: %+v, %v", existing, err)
 	}
-	link := model.TopicField{TopicUUID: work.UUID, Position: 2, Type: model.FieldLink, Label: "New link"}
+	link := model.TopicField{TopicID: work.ID, Position: 2, Type: model.FieldLink, Label: "New link"}
 	if err := db.Create(&link).Error; err != nil {
 		t.Fatalf("upgraded database rejects link: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestLinkFieldsMigrationUpgradesExistingConstraintPostgreSQL(t *testing.T) {
 		t.Fatal("upgraded check accepted an unsupported type")
 	}
 	var count int64
-	if err := db.Model(&model.TopicAssignee{}).Where("topic_uuid=?", work.UUID).Count(&count).Error; err != nil || count != 1 {
+	if err := db.Model(&model.TopicAssignee{}).Where("topic_uuid=?", work.ID).Count(&count).Error; err != nil || count != 1 {
 		t.Fatalf("existing assignments changed: %d, %v", count, err)
 	}
 }

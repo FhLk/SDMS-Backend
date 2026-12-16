@@ -68,7 +68,7 @@ Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับร
 - [x] migration รันบนฐานข้อมูลว่างได้
 - [x] มีข้อมูล 4 ฝ่าย (วิชาการ งบประมาณ บุคคล ทั่วไป) และปีการศึกษาปัจจุบัน
 - [x] มีคำสั่งสร้างแอดมินคนแรก
-- [x] ตารางหลักใช้ UUIDv7 primary key ชื่อ `uuid`; ตารางจองไฟล์ร่าง `draft_files` ใช้ `file_uuid` เป็น primary key; คำตอบไม่ซ้ำด้วย unique (`topic_uuid`, `user_uuid`)
+- [x] ตารางหลักใช้ UUIDv7 primary key ชื่อ `uuid`; ตารางจองไฟล์ร่าง `draft_files` ใช้ `file_id` เป็น primary key; คำตอบไม่ซ้ำด้วย unique (`topic_id`, `user_id`)
 
 **คำสั่งฐานข้อมูล**
 
@@ -77,6 +77,22 @@ Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับร
 ```powershell
 go run ./cmd/migrate
 ```
+
+หาก API ใช้ database role แยก เช่น `sdms_app` ให้ใช้ migration connection ที่เป็นเจ้าของตารางหรือมีสิทธิ์ GRANT แล้วรัน:
+
+```powershell
+go run ./cmd/migrate -runtime-role sdms_app
+```
+
+ฐานข้อมูลที่มีตารางครบแล้วแต่ล็อกอิน/อ่านข้อมูลได้และเส้นบันทึกข้อมูลตอบ `500` ให้ตรวจสิทธิ์ของ runtime role โดยเฉพาะตารางที่เพิ่มภายหลัง แล้วซ่อมเฉพาะสิทธิ์ด้วย:
+
+```powershell
+go run ./cmd/migrate -permissions-only -runtime-role sdms_app
+```
+
+คำสั่งนี้ให้ USAGE ของ schema และ CRUD เฉพาะ 12 ตารางที่ API ใช้ ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT ไม่แก้ schema หรือข้อมูล และไม่ให้สิทธิ์กับ PUBLIC, Supabase `anon`/`authenticated` หรือตารางอื่นใน schema ใช้ `-runtime-role` ร่วมกับ `-personal-only` หรือ `-link-fields-only` ได้ ควรรันหลัง migration ทุกครั้งที่เพิ่มตารางเพื่อให้ role ที่ API ใช้จริงเข้าถึงตารางใหม่ได้
+
+เครื่องมือ [scripts/audit-api.mjs](scripts/audit-api.mjs) ตรวจ operation/บทบาทจาก OpenAPI ด้วย HTTP จริง และ [cmd/audit-fixtures](cmd/audit-fixtures/main.go) เตรียม/ล้าง fixtures ที่มี run ID โดยไม่เก็บรหัสผ่านในรายงาน ดูผลตรวจ production และฐานข้อมูลแยกที่ [รายงานตรวจ API](reports/api-audit-2026-12-10.md)
 
 สร้างแอดมินคนแรก โดยส่งรหัสผ่านผ่าน environment variable เพื่อไม่ให้ติดใน command history:
 
@@ -129,7 +145,7 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 
 ### BE-05 · API จัดการบุคลากร
 
-`GET /api/users` · `GET` · `POST /api/admin/users` · `PATCH /api/admin/users/{uuid}` · `POST /api/admin/users/{uuid}/password`
+`GET /api/users` · `GET` · `POST /api/admin/users` · `PATCH /api/admin/users/{user_id}` · `POST /api/admin/users/{user_id}/password`
 
 ต้องทำก่อน: BE-04
 
@@ -144,8 +160,8 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 **Request fields**
 
 - `POST /api/admin/users`: `username`, `password`, `prefix`, `first_name`, `last_name`, `is_exec`, `is_admin`
-- `PATCH /api/admin/users/{uuid}`: ส่งเฉพาะ field ที่ต้องแก้ โดยใช้ `is_active: false` เพื่อปิดบัญชี
-- `POST /api/admin/users/{uuid}/password`: `password`
+- `PATCH /api/admin/users/{user_id}`: ส่งเฉพาะ field ที่ต้องแก้ โดยใช้ `is_active: false` เพื่อปิดบัญชี
+- `POST /api/admin/users/{user_id}/password`: `password`
 
 ทุก response ที่มีข้อมูลบุคลากรคืนทั้ง `prefix`, `first_name`, `last_name` และ `full_name` ที่ประกอบขึ้นเพื่อให้ frontend รุ่นเดิมยังใช้งานได้ ส่วน request ยังรับ `full_name` แบบเดิมชั่วคราว แต่ห้ามส่งพร้อมช่องชื่อแบบใหม่
 
@@ -186,7 +202,7 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 **Request fields**
 
 - `GET /api/admin/divisions`: คืนทุกฝ่ายเรียงตาม `sort_order` พร้อม `head_user`; หากยังไม่ได้ตั้งหัวหน้าจะเป็น `null`
-- `PUT /api/admin/divisions/{code}/head`: `user_uuid` โดยผู้ใช้ต้องเปิดใช้งาน ไม่ใช่ผู้บริหาร และต้องไม่เป็นหัวหน้าฝ่ายอื่น
+- `PUT /api/admin/divisions/{code}/head`: `user_id` โดยผู้ใช้ต้องเปิดใช้งาน ไม่ใช่ผู้บริหาร และต้องไม่เป็นหัวหน้าฝ่ายอื่น
 - `POST /api/admin/years`: `year` และ `current_semester` (ไม่ส่งภาคเรียนจะใช้ 1) โดยปีใหม่ยังไม่ถูกตั้งเป็นปีปัจจุบันอัตโนมัติ
 - `POST /api/admin/years/{year}/current`: ส่ง `current_semester` เป็น 1 หรือ 2 ได้ หรือไม่ส่ง body เพื่อใช้ภาคเรียนเดิม
 - `GET /api/admin/years`: เรียงปีล่าสุดก่อน และคืน `topic_count` ของแต่ละปี
@@ -201,7 +217,7 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 - ส่งออกด้วย `GET /api/executive/reports/export?year=2569&semester=2&format=xlsx` หรือ `format=pdf`
 - Excel มีสรุป เปรียบเทียบฝ่าย และแนวโน้ม ส่วน PDF เป็นภาษาไทยพร้อมตารางและกราฟสำหรับพิมพ์ประชุม
 - นับอัตราส่งและอัตราตรงเวลาจากจำนวนที่ต้องส่งจริง ช่วงที่ไม่มีฐานคำนวณใช้อัตรา `null`
-- ผู้บริหารเรียก `GET /api/topics/{uuid}/pending-names` เพื่อติดตามผู้ที่ยังไม่ส่งได้ด้วย
+- ผู้บริหารเรียก `GET /api/topics/{topic_id}/pending-names` เพื่อติดตามผู้ที่ยังไม่ส่งได้ด้วย
 
 รายละเอียดสิทธิ์ สูตรคำนวณ และ response อยู่ใน [api.md](api.md#12-รายงานสำหรับผู้บริหาร) ฟีเจอร์รายงานใช้ schema เดิมและไม่ต้องเพิ่ม migration
 
@@ -221,8 +237,8 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 ## เครื่องมือสำหรับคุณครู
 
 - หน้าแรก `GET /api/home` แสดง `my.near_due_count` สำหรับงานที่ต้องส่งตั้งแต่วันนี้ถึงอีก 7 วัน รวมกับตัวเลขงานค้างและประวัติเดิม
-- เก็บร่างส่วนตัวด้วย `GET/PUT/DELETE /api/topics/{uuid}/my-draft` ร่างยังไม่เพิ่มยอดส่งงาน รองรับไฟล์และการตรวจ revision ป้องกันหลายแท็บเขียนทับกัน
-- อ่านการแจ้งเตือนในระบบด้วย `GET /api/me/notifications` และทำเครื่องหมายอ่านแล้วด้วย `POST /api/me/notifications/{uuid}/read` แจ้งงานที่ได้รับมอบหมาย ใกล้ครบกำหนด เกินกำหนด และการเปลี่ยนกำหนดส่ง
+- เก็บร่างส่วนตัวด้วย `GET/PUT/DELETE /api/topics/{topic_id}/my-draft` ร่างยังไม่เพิ่มยอดส่งงาน รองรับไฟล์และการตรวจ revision ป้องกันหลายแท็บเขียนทับกัน
+- อ่านการแจ้งเตือนในระบบด้วย `GET /api/me/notifications` และทำเครื่องหมายอ่านแล้วด้วย `POST /api/me/notifications/{notification_id}/read` แจ้งงานที่ได้รับมอบหมาย ใกล้ครบกำหนด เกินกำหนด และการเปลี่ยนกำหนดส่ง
 - แก้คำนำหน้า ชื่อ และนามสกุลตนเองด้วย `PATCH /api/me`; เปลี่ยนรหัสผ่านด้วย `POST /api/me/password` โดยยืนยันรหัสเดิม แล้วออกจากระบบทุกอุปกรณ์
 - ประวัติงาน `GET /api/me/submissions` และ ZIP `GET /api/me/files.zip` กรอง `year`, `semester`, `division` ได้
 
@@ -248,19 +264,19 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 
 **Request fields**
 
-- ส่ง JSON ที่มี `division_uuid`, `title`, `due_date` รูปแบบ `YYYY-MM-DD`, `is_secret`, `fields` และส่ง `assignee_uuids` เป็น UUID ของผู้ต้องส่งที่เลือกได้
+- ส่ง JSON ที่มี `division_id`, `title`, `due_date` รูปแบบ `YYYY-MM-DD`, `is_secret`, `fields` และส่ง `assignee_ids` เป็น UUID ของผู้ต้องส่งที่เลือกได้
 - แต่ละช่องรับ `type` (`text`, `para`, `num`, `date`, `choice`, `file`, `link`), `label`, `required`, `options` และ `position`; หากไม่ส่ง `required` จะใช้ `true`
 - ช่อง `link` รับ URL ของ Google Drive หรือแหล่ง HTTP/HTTPS อื่นเป็น string ในคำตอบและร่าง ไม่เกิน 2,048 ตัวอักษร บันทึกเฉพาะ URL จึงไม่ใช้ R2 สำหรับไฟล์นั้น ผู้ส่งต้องตั้งสิทธิ์แชร์ที่ต้นทางเอง และไฟล์ภายนอกไม่รวมใน ZIP ฐานข้อมูลเดิมรัน `go run ./cmd/migrate -link-fields-only` ก่อนใช้ (ฐานข้อมูลว่างใช้ migration ปกติ)
 - ช่อง `choice` ต้องมี `options` ที่ไม่ซ้ำอย่างน้อย 2 ค่า ส่วนช่องชนิดอื่นห้ามมีตัวเลือก
-- หากส่ง `assignee_uuids` ต้องมีอย่างน้อย 1 คน UUID ห้ามซ้ำ และทุกคนต้องเป็นบัญชีที่เปิดใช้งานและไม่ใช่แอดมิน โดยเลือกหัวหน้าฝ่ายหรือผู้บริหารได้; หากไม่ส่ง field นี้จะเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
+- หากส่ง `assignee_ids` ต้องมีอย่างน้อย 1 คน UUID ห้ามซ้ำ และทุกคนต้องเป็นบัญชีที่เปิดใช้งานและไม่ใช่แอดมิน โดยเลือกหัวหน้าฝ่ายหรือผู้บริหารได้; หากไม่ส่ง field นี้จะเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
 - แอดมินไม่ส่งงานหรืออัปโหลดคำตอบ แม้มี assignment เก่าค้างอยู่; เมื่อแต่งตั้งผู้ใช้เป็นแอดมินจะถอดออกจากหัวข้อเปิดที่ยังไม่ส่ง และ `go run ./cmd/migrate` จะซ่อมข้อมูลแอดมินเดิมในลักษณะเดียวกัน โดยเก็บคำตอบที่ส่งแล้วและ snapshot ของหัวข้อปิดไว้
-- ระบบสร้างหัวข้อ ช่องฟอร์ม และรายชื่อผู้ต้องส่งใน transaction เดียวกัน โดย response จาก endpoint จัดการหัวข้อคืนทั้ง `assignee_count` กับ `assignee_uuids` (response ฝั่งส่งงานไม่เปิดเผย UUID ทั้งชุด)
+- ระบบสร้างหัวข้อ ช่องฟอร์ม และรายชื่อผู้ต้องส่งใน transaction เดียวกัน โดย response จาก endpoint จัดการหัวข้อคืนทั้ง `assignee_count` กับ `assignee_ids` (response ฝั่งส่งงานไม่เปิดเผย UUID ทั้งชุด)
 - หากระบบยังไม่มีบัญชีเปิดใช้งาน ระบบไม่สร้างหัวข้อและตอบ `409`
 - validation error ตอบ `400` ด้วย `status` และ `message`
 
 ### BE-09 · API แก้ / ปิดรับ / เปิดรับ / ลบหัวข้อ
 
-`PATCH /api/topics/{uuid}` · `POST /api/topics/{uuid}/close` · `POST /api/topics/{uuid}/reopen` · `DELETE /api/topics/{uuid}`
+`PATCH /api/topics/{topic_id}` · `POST /api/topics/{topic_id}/close` · `POST /api/topics/{topic_id}/reopen` · `DELETE /api/topics/{topic_id}`
 
 ต้องทำก่อน: BE-08
 
@@ -274,7 +290,7 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 **รูปแบบการแก้ไข**
 
 - `PATCH` ส่งเฉพาะ `title`, `due_date`, `is_secret` ที่ต้องการแก้ได้
-- `PATCH` รับ `assignee_uuids` เป็นรายชื่อผู้ต้องส่งฉบับเต็ม เพิ่มผู้เข้าเงื่อนไขหรือถอดผู้ที่ยังไม่ส่งได้; ผู้ที่ส่งแล้วถอดไม่ได้และตอบ `409`
+- `PATCH` รับ `assignee_ids` เป็นรายชื่อผู้ต้องส่งฉบับเต็ม เพิ่มผู้เข้าเงื่อนไขหรือถอดผู้ที่ยังไม่ส่งได้; ผู้ที่ส่งแล้วถอดไม่ได้และตอบ `409`
 - หากส่ง `fields` ต้องส่งแบบฟอร์มฉบับเต็ม: ช่องเดิมส่ง `uuid`, ช่องใหม่ไม่ส่ง `uuid`, ช่องเดิมที่ไม่อยู่ในรายการถือว่าถูกลบ
 - ช่องเดิมที่ไม่ส่ง `required` จะคงค่าเดิม ส่วนช่องใหม่จะใช้ `true` เป็นค่าเริ่มต้น
 - ปิดและเปิดรับซ้ำได้โดยไม่เปลี่ยน timestamp โดยไม่จำเป็น; `closed_at` เก็บเวลาปิดล่าสุดแม้เปิดรับใหม่
@@ -308,7 +324,7 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 
 ### BE-11 · เชื่อม Cloudflare R2 + อัปโหลดไฟล์
 
-`POST /api/uploads` · `DELETE /api/uploads/{uuid}`
+`POST /api/uploads` · `DELETE /api/uploads/{file_id}`
 
 ต้องทำก่อน: BE-04
 
@@ -322,15 +338,15 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 
 **รูปแบบอัปโหลดและตั้งค่า storage**
 
-- ส่ง `multipart/form-data` โดยมี `topic_uuid`, `field_uuid` และไฟล์หนึ่งไฟล์ใน field ชื่อ `file`
+- ส่ง `multipart/form-data` โดยมี `topic_id`, `field_id` และไฟล์หนึ่งไฟล์ใน field ชื่อ `file`
 - local development ใช้ `FILE_STORAGE_DRIVER=local` และกำหนดตำแหน่งด้วย `LOCAL_UPLOAD_DIR`
 - Cloudflare R2 ใช้ `FILE_STORAGE_DRIVER=r2` และตั้ง `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` ตามตัวอย่างใน `.env.example`
-- ระบบจัด object key เป็น `<prefix>/<ปีการศึกษา>/<รหัสฝ่าย>/<topic_uuid>/<file_uuid>.<นามสกุล>` โดย `R2_PREFIX` มีค่าเริ่มต้นเป็น `sdms`
+- ระบบจัด object key เป็น `<prefix>/<ปีการศึกษา>/<รหัสฝ่าย>/<topic_id>/<file_id>.<นามสกุล>` โดย `R2_PREFIX` มีค่าเริ่มต้นเป็น `sdms`
 - ค่าเริ่มต้นของ staged TTL คือ 24 ชั่วโมง และ cleanup ทำทุก 1 ชั่วโมง ปรับได้ด้วยค่าที่ระบุใน `.env.example`
 
 ### BE-12 · API ส่ง / แก้คำตอบ
 
-`GET /api/me/pending` · `GET /api/topics/{uuid}/my-submission` · `PUT /api/topics/{uuid}/my-submission`
+`GET /api/me/pending` · `GET /api/topics/{topic_id}/my-submission` · `PUT /api/topics/{topic_id}/my-submission`
 
 ต้องทำก่อน: BE-08, BE-11
 
@@ -342,11 +358,11 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 - [x] ส่งซ้ำ = แก้คำตอบเดิม วันที่ส่งครั้งแรกไม่เปลี่ยน
 - [x] ส่งครั้งแรกหลังวันกำหนดส่ง (ตามเวลาไทย) → สถานะ `late`
 
-`PUT` รับ JSON รูปแบบ `{"values":{"<field_uuid>":<value>}}` ตามชนิดของช่องใน [sdms-database.md](sdms-database.md) และผูกไฟล์ staged ด้วย UUID ที่ได้จาก BE-11 การแก้คำตอบจะรักษาค่าของช่องที่ถูกซ่อนไว้และลบ object ของไฟล์เดิมที่ผู้ใช้ถอดออก
+`PUT` รับ JSON รูปแบบ `{"values":{"<field_id>":<value>}}` ตามชนิดของช่องใน [sdms-database.md](sdms-database.md) และผูกไฟล์ staged ด้วย UUID ที่ได้จาก BE-11 การแก้คำตอบจะรักษาค่าของช่องที่ถูกซ่อนไว้และลบ object ของไฟล์เดิมที่ผู้ใช้ถอดออก
 
 ### BE-13 · API ตารางคำตอบของหัวข้อ
 
-`GET /api/topics/{uuid}?status=` · `GET /api/topics/{uuid}/pending-names`
+`GET /api/topics/{topic_id}?status=` · `GET /api/topics/{topic_id}/pending-names`
 
 ต้องทำก่อน: BE-12
 
@@ -358,13 +374,13 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 - [x] หัวข้อลับ: คนที่ไม่มีสิทธิ์เห็นแค่แถวของตัวเอง
 - [x] `pending-names` ใช้ได้เฉพาะผู้บริหารหรือคนที่แก้หัวข้อนั้นได้
 
-`GET /api/topics/{uuid}` คืน `topic` และ `rows` โดยแต่ละแถวมีข้อมูลผู้ต้องส่ง, `values` ของช่องที่ใช้งานอยู่ทั้งหมด, ไฟล์ที่ผูกกับคำตอบ, `submitted_at` และสถานะ `submitted`, `late`, `pending`, `overdue` หรือ `not_submitted` ช่องที่ยังไม่มีคำตอบจะคืนค่า `null` เพื่อให้ตารางมีโครงสร้างคงที่ ตัวกรอง `done` รวม `submitted`/`late` ส่วน `pending` รวมสถานะที่ยังไม่มี submission ทั้งหมด
+`GET /api/topics/{topic_id}` คืน `topic` และ `rows` โดยแต่ละแถวมีข้อมูลผู้ต้องส่ง, `values` ของช่องที่ใช้งานอยู่ทั้งหมด, ไฟล์ที่ผูกกับคำตอบ, `submitted_at` และสถานะ `submitted`, `late`, `pending`, `overdue` หรือ `not_submitted` ช่องที่ยังไม่มีคำตอบจะคืนค่า `null` เพื่อให้ตารางมีโครงสร้างคงที่ ตัวกรอง `done` รวม `submitted`/`late` ส่วน `pending` รวมสถานะที่ยังไม่มี submission ทั้งหมด
 
-หัวข้อทั่วไปเปิดให้ผู้ใช้ที่เข้าสู่ระบบดูทุกแถว ส่วนหัวข้อลับจะคืนทุกแถวเฉพาะผู้บริหาร หัวหน้าฝ่ายนั้น หรือผู้สร้างหัวข้อ ผู้ต้องส่งคนอื่นจะเห็นเฉพาะแถวของตัวเอง และผู้ที่ไม่อยู่ใน snapshot จะได้รายการว่าง `GET /api/topics/{uuid}/pending-names` คืนรายชื่อผู้ที่ยังไม่มี submission และตรวจสิทธิ์ผู้บริหารหรือสิทธิ์แก้หัวข้อก่อนทุกครั้ง
+หัวข้อทั่วไปเปิดให้ผู้ใช้ที่เข้าสู่ระบบดูทุกแถว ส่วนหัวข้อลับจะคืนทุกแถวเฉพาะผู้บริหาร หัวหน้าฝ่ายนั้น หรือผู้สร้างหัวข้อ ผู้ต้องส่งคนอื่นจะเห็นเฉพาะแถวของตัวเอง และผู้ที่ไม่อยู่ใน snapshot จะได้รายการว่าง `GET /api/topics/{topic_id}/pending-names` คืนรายชื่อผู้ที่ยังไม่มี submission และตรวจสิทธิ์ผู้บริหารหรือสิทธิ์แก้หัวข้อก่อนทุกครั้ง
 
 ### BE-14 · API เปิดดู / ดาวน์โหลดไฟล์
 
-`GET /api/files/{uuid}` เปิดดูไฟล์ และ `GET /api/files/{uuid}?download=true` บังคับดาวน์โหลด
+`GET /api/files/{file_id}` เปิดดูไฟล์ และ `GET /api/files/{file_id}?download=true` บังคับดาวน์โหลด
 
 ต้องทำก่อน: BE-11, BE-13
 

@@ -25,8 +25,8 @@ type portfolioHandler struct {
 }
 
 type portfolioFileResponse struct {
-	UUID         uuid.UUID `json:"uuid"`
-	FieldUUID    uuid.UUID `json:"field_uuid"`
+	ID           uuid.UUID `json:"file_id"`
+	FieldID      uuid.UUID `json:"field_id"`
 	OriginalName string    `json:"original_name"`
 	MimeType     string    `json:"mime_type"`
 	SizeBytes    int64     `json:"size_bytes"`
@@ -35,8 +35,8 @@ type portfolioFileResponse struct {
 }
 
 type portfolioSubmissionResponse struct {
-	UUID        uuid.UUID               `json:"uuid"`
-	TopicUUID   uuid.UUID               `json:"topic_uuid"`
+	ID          uuid.UUID               `json:"submission_id"`
+	TopicID     uuid.UUID               `json:"topic_id"`
 	TopicTitle  string                  `json:"topic_title"`
 	Division    divisionResponse        `json:"division"`
 	Semester    int16                   `json:"semester"`
@@ -80,7 +80,7 @@ func (h portfolioHandler) list(c fiber.Ctx) error {
 	result, err := h.service.List(c.Context(), portfolio.ListInput{
 		Semester: semester,
 		Division: c.Query("division"),
-		UserUUID: profile.User.UUID,
+		UserID:   profile.User.ID,
 		Year:     year,
 		Query:    c.Query("q"),
 	})
@@ -111,7 +111,7 @@ func (h portfolioHandler) downloadArchive(c fiber.Ctx) error {
 	archive, err := h.service.OpenArchive(c.Context(), portfolio.ArchiveInput{
 		Semester: semester,
 		Division: c.Query("division"),
-		UserUUID: profile.User.UUID,
+		UserID:   profile.User.ID,
 		Year:     year,
 	})
 	if err != nil {
@@ -186,8 +186,8 @@ func newPortfolioResponse(result portfolio.Portfolio) portfolioResponse {
 			files := make([]portfolioFileResponse, 0, len(item.Files))
 			for _, file := range item.Files {
 				files = append(files, portfolioFileResponse{
-					UUID:         file.UUID,
-					FieldUUID:    file.FieldUUID,
+					ID:           file.ID,
+					FieldID:      file.FieldID,
 					OriginalName: file.OriginalName,
 					MimeType:     file.MimeType,
 					SizeBytes:    file.SizeBytes,
@@ -196,11 +196,11 @@ func newPortfolioResponse(result portfolio.Portfolio) portfolioResponse {
 				})
 			}
 			submissions = append(submissions, portfolioSubmissionResponse{
-				UUID:       item.UUID,
-				TopicUUID:  item.TopicUUID,
+				ID:         item.ID,
+				TopicID:    item.TopicID,
 				TopicTitle: item.TopicTitle,
 				Division: divisionResponse{
-					UUID:      item.Division.UUID,
+					ID:        item.Division.ID,
 					Code:      item.Division.Code,
 					Name:      item.Division.Name,
 					ShortName: item.Division.ShortName,

@@ -9,9 +9,9 @@ import (
 )
 
 var (
-	testUserUUID      = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810001")
-	testCreatorUUID   = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810002")
-	testDivisionUUID  = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810003")
+	testUserID        = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810001")
+	testCreatorID     = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810002")
+	testDivisionID    = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810003")
 	testOtherDivision = uuid.MustParse("0199d6d0-bec9-7aa0-b2d8-96dc6f810004")
 )
 
@@ -38,7 +38,7 @@ func TestCanManageUsers(t *testing.T) {
 
 func TestExecutiveReadPermissionsDoNotGrantEditing(t *testing.T) {
 	profile := profileWithRoles(false, true)
-	topic := model.Topic{UUIDModel: model.UUIDModel{UUID: uuid.New()}, DivisionUUID: testDivisionUUID, IsSecret: true}
+	topic := model.Topic{IDModel: model.IDModel{ID: uuid.New()}, DivisionID: testDivisionID, IsSecret: true}
 	if !CanViewExecutiveReports(profile) || !CanViewPendingNames(profile, topic) {
 		t.Fatal("executive cannot monitor reports or pending names")
 	}
@@ -60,7 +60,7 @@ func TestCanManageTopic(t *testing.T) {
 		want    bool
 	}{
 		{name: "admin can manage every division", profile: profileWithRoles(true, false), want: true},
-		{name: "head can manage own division", profile: profileWithHead(testDivisionUUID), want: true},
+		{name: "head can manage own division", profile: profileWithHead(testDivisionID), want: true},
 		{name: "head cannot manage another division", profile: profileWithHead(testOtherDivision)},
 		{name: "executive cannot manage topic by role alone", profile: profileWithRoles(false, true)},
 		{name: "teacher cannot manage topic", profile: authenticatedProfile()},
@@ -69,7 +69,7 @@ func TestCanManageTopic(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := CanManageTopic(tt.profile, testDivisionUUID); got != tt.want {
+			if got := CanManageTopic(tt.profile, testDivisionID); got != tt.want {
 				t.Fatalf("CanManageTopic() = %v, want %v", got, tt.want)
 			}
 		})
@@ -78,9 +78,9 @@ func TestCanManageTopic(t *testing.T) {
 
 func TestCanEditTopic(t *testing.T) {
 	topic := model.Topic{
-		UUIDModel:     model.UUIDModel{UUID: uuid.New()},
-		DivisionUUID:  testDivisionUUID,
-		CreatedByUUID: testCreatorUUID,
+		IDModel:     model.IDModel{ID: uuid.New()},
+		DivisionID:  testDivisionID,
+		CreatedByID: testCreatorID,
 	}
 	tests := []struct {
 		name    string
@@ -88,8 +88,8 @@ func TestCanEditTopic(t *testing.T) {
 		want    bool
 	}{
 		{name: "admin can edit every topic", profile: profileWithRoles(true, false), want: true},
-		{name: "head can edit own division topic", profile: profileWithHead(testDivisionUUID), want: true},
-		{name: "creator can edit own topic", profile: profileWithUser(testCreatorUUID), want: true},
+		{name: "head can edit own division topic", profile: profileWithHead(testDivisionID), want: true},
+		{name: "creator can edit own topic", profile: profileWithUser(testCreatorID), want: true},
 		{name: "other head cannot edit topic", profile: profileWithHead(testOtherDivision)},
 		{name: "teacher cannot edit another topic", profile: authenticatedProfile()},
 		{name: "empty profile is denied", profile: auth.Profile{}},
@@ -106,9 +106,9 @@ func TestCanEditTopic(t *testing.T) {
 
 func TestCanViewAllTopicSubmissions(t *testing.T) {
 	secretTopic := model.Topic{
-		DivisionUUID:  testDivisionUUID,
-		CreatedByUUID: testCreatorUUID,
-		IsSecret:      true,
+		DivisionID:  testDivisionID,
+		CreatedByID: testCreatorID,
+		IsSecret:    true,
 	}
 	publicTopic := secretTopic
 	publicTopic.IsSecret = false
@@ -121,9 +121,9 @@ func TestCanViewAllTopicSubmissions(t *testing.T) {
 	}{
 		{name: "authenticated user can view public topic", profile: authenticatedProfile(), topic: publicTopic, want: true},
 		{name: "executive can view secret topic", profile: profileWithRoles(false, true), topic: secretTopic, want: true},
-		{name: "division head can view own secret topic", profile: profileWithHead(testDivisionUUID), topic: secretTopic, want: true},
+		{name: "division head can view own secret topic", profile: profileWithHead(testDivisionID), topic: secretTopic, want: true},
 		{name: "other division head cannot view secret topic", profile: profileWithHead(testOtherDivision), topic: secretTopic},
-		{name: "creator can view own secret topic", profile: profileWithUser(testCreatorUUID), topic: secretTopic, want: true},
+		{name: "creator can view own secret topic", profile: profileWithUser(testCreatorID), topic: secretTopic, want: true},
 		{name: "teacher cannot view secret topic", profile: authenticatedProfile(), topic: secretTopic},
 		{name: "admin has no content access by role alone", profile: profileWithRoles(true, false), topic: secretTopic},
 		{name: "empty profile cannot view public topic", profile: auth.Profile{}, topic: publicTopic},
@@ -145,7 +145,7 @@ func TestCanViewDivisionStats(t *testing.T) {
 		want    bool
 	}{
 		{name: "executive can view every division", profile: profileWithRoles(false, true), want: true},
-		{name: "head can view own division", profile: profileWithHead(testDivisionUUID), want: true},
+		{name: "head can view own division", profile: profileWithHead(testDivisionID), want: true},
 		{name: "head cannot view another division", profile: profileWithHead(testOtherDivision)},
 		{name: "teacher cannot view division stats", profile: authenticatedProfile()},
 		{name: "admin has no stats access by role alone", profile: profileWithRoles(true, false)},
@@ -154,7 +154,7 @@ func TestCanViewDivisionStats(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := CanViewDivisionStats(tt.profile, testDivisionUUID); got != tt.want {
+			if got := CanViewDivisionStats(tt.profile, testDivisionID); got != tt.want {
 				t.Fatalf("CanViewDivisionStats() = %v, want %v", got, tt.want)
 			}
 		})
@@ -162,11 +162,11 @@ func TestCanViewDivisionStats(t *testing.T) {
 }
 
 func authenticatedProfile() auth.Profile {
-	return profileWithUser(testUserUUID)
+	return profileWithUser(testUserID)
 }
 
-func profileWithUser(userUUID uuid.UUID) auth.Profile {
-	return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}}
+func profileWithUser(userID uuid.UUID) auth.Profile {
+	return auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}}
 }
 
 func profileWithRoles(admin, executive bool) auth.Profile {
@@ -176,10 +176,10 @@ func profileWithRoles(admin, executive bool) auth.Profile {
 	return profile
 }
 
-func profileWithHead(divisionUUID uuid.UUID) auth.Profile {
+func profileWithHead(divisionID uuid.UUID) auth.Profile {
 	profile := authenticatedProfile()
 	profile.HeadDivisions = []model.Division{{
-		UUIDModel: model.UUIDModel{UUID: divisionUUID},
+		IDModel: model.IDModel{ID: divisionID},
 	}}
 	return profile
 }

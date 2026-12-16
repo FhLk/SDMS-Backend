@@ -61,11 +61,11 @@ func (s *InsightsService) Overview(ctx context.Context) (Overview, error) {
 }
 
 type AuditFilter struct {
-	ActorUUID  *uuid.UUID
-	TargetUUID *uuid.UUID
-	Before     *uuid.UUID
-	Action     string
-	Limit      int
+	ActorID  *uuid.UUID `gorm:"column:actor_uuid"`
+	TargetID *uuid.UUID `gorm:"column:target_uuid"`
+	Before   *uuid.UUID
+	Action   string
+	Limit    int
 }
 
 type AuditPage struct {
@@ -85,11 +85,11 @@ func (s *InsightsService) ListAuditLogs(ctx context.Context, filter AuditFilter)
 		return AuditPage{}, &ValidationError{Field: "action", Message: "action must not exceed 64 bytes"}
 	}
 	query := s.db.WithContext(ctx).Order("uuid DESC").Limit(filter.Limit + 1)
-	if filter.ActorUUID != nil {
-		query = query.Where("actor_uuid = ?", *filter.ActorUUID)
+	if filter.ActorID != nil {
+		query = query.Where("actor_uuid = ?", *filter.ActorID)
 	}
-	if filter.TargetUUID != nil {
-		query = query.Where("target_uuid = ?", *filter.TargetUUID)
+	if filter.TargetID != nil {
+		query = query.Where("target_uuid = ?", *filter.TargetID)
 	}
 	if filter.Before != nil {
 		query = query.Where("uuid < ?", *filter.Before)
@@ -103,7 +103,7 @@ func (s *InsightsService) ListAuditLogs(ctx context.Context, filter AuditFilter)
 	}
 	if len(page.Items) > filter.Limit {
 		page.Items = page.Items[:filter.Limit]
-		cursor := page.Items[len(page.Items)-1].UUID
+		cursor := page.Items[len(page.Items)-1].ID
 		page.NextCursor = &cursor
 	}
 	return page, nil

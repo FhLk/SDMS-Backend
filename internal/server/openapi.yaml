@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: SDMS API
-  version: 1.0.0
-  x-last-updated: '2026-12-10'
+  version: 2.0.0
+  x-last-updated: '2026-12-11'
   description: |
     API contract for the School Document Management System.
     Documents 53 application operations; /api/docs and /api/openapi.yaml are public documentation routes outside this count.
@@ -204,28 +204,28 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/me/notifications/{uuid}/read:
+  /api/me/notifications/{notification_id}/read:
     post:
       tags: [Personal Workspace]
       summary: Mark one of your notifications as read
       description: Idempotent; another user's UUID returns 404.
       operationId: readMyNotification
       parameters:
-        - $ref: '#/components/parameters/NotificationUUID'
+        - $ref: '#/components/parameters/NotificationID'
       responses:
         '200':
           $ref: '#/components/responses/SuccessNoData'
         default:
           $ref: '#/components/responses/Error'
 
-  /api/topics/{uuid}/my-draft:
+  /api/topics/{topic_id}/my-draft:
     get:
       tags: [Personal Workspace]
       summary: Load your private working copy
       description: Requires an assignment. Returns data.draft null when absent. A closed topic's saved draft remains readable. No other user, including a topic manager, can read your draft through this endpoint.
       operationId: getMyDraft
       parameters:
-        - $ref: '#/components/parameters/TopicUUID'
+        - $ref: '#/components/parameters/TopicID'
       responses:
         '200':
           $ref: '#/components/responses/DraftResponse'
@@ -237,7 +237,7 @@ paths:
       description: Requires an open topic and assignment. Replaces all draft values. Required fields may be omitted; supplied values and files must be valid. Use revision 0 for a new draft or the revision from the latest read; stale revisions return 409. Maximum body size 1 MiB. Drafts never count as submissions. Staged files referenced by a draft are reserved against expiry and can only be downloaded by the owner. Successful real submission clears the draft atomically.
       operationId: saveMyDraft
       parameters:
-        - $ref: '#/components/parameters/TopicUUID'
+        - $ref: '#/components/parameters/TopicID'
       requestBody:
         required: true
         content:
@@ -272,7 +272,7 @@ paths:
       description: Requires an assignment and also works for a closed topic. Does not delete a real submission. Releases reserved staged files for normal upload expiry. Removing an assignment also deletes its draft and reservations.
       operationId: deleteMyDraft
       parameters:
-        - $ref: '#/components/parameters/TopicUUID'
+        - $ref: '#/components/parameters/TopicID'
       responses:
         '200':
           $ref: '#/components/responses/SuccessNoData'
@@ -352,9 +352,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/topics/{uuid}:
+  /api/topics/{topic_id}:
     parameters:
-      - $ref: '#/components/parameters/TopicUUID'
+      - $ref: '#/components/parameters/TopicID'
     get:
       tags: [Submissions]
       summary: Get a topic submission table
@@ -415,9 +415,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/topics/{uuid}/close:
+  /api/topics/{topic_id}/close:
     parameters:
-      - $ref: '#/components/parameters/TopicUUID'
+      - $ref: '#/components/parameters/TopicID'
     post:
       tags: [Topics]
       summary: Close a topic
@@ -437,9 +437,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/topics/{uuid}/reopen:
+  /api/topics/{topic_id}/reopen:
     parameters:
-      - $ref: '#/components/parameters/TopicUUID'
+      - $ref: '#/components/parameters/TopicID'
     post:
       tags: [Topics]
       summary: Reopen a topic
@@ -517,12 +517,12 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [topic_uuid, field_uuid, file]
+              required: [topic_id, field_id, file]
               properties:
-                topic_uuid:
+                topic_id:
                   type: string
                   format: uuid
-                field_uuid:
+                field_id:
                   type: string
                   format: uuid
                 file:
@@ -543,9 +543,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/uploads/{uuid}:
+  /api/uploads/{file_id}:
     parameters:
-      - $ref: '#/components/parameters/UploadUUID'
+      - $ref: '#/components/parameters/UploadID'
     delete:
       tags: [Files]
       summary: Delete the current user's staged upload
@@ -557,9 +557,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/files/{uuid}:
+  /api/files/{file_id}:
     parameters:
-      - $ref: '#/components/parameters/FileUUID'
+      - $ref: '#/components/parameters/FileID'
     get:
       tags: [Files]
       summary: Download a permitted file
@@ -607,9 +607,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/topics/{uuid}/my-submission:
+  /api/topics/{topic_id}/my-submission:
     parameters:
-      - $ref: '#/components/parameters/TopicUUID'
+      - $ref: '#/components/parameters/TopicID'
     get:
       tags: [Submissions]
       summary: Get the current user's submission and topic form
@@ -653,9 +653,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/topics/{uuid}/pending-names:
+  /api/topics/{topic_id}/pending-names:
     parameters:
-      - $ref: '#/components/parameters/TopicUUID'
+      - $ref: '#/components/parameters/TopicID'
     get:
       tags: [Submissions]
       summary: List assignees who have not submitted
@@ -922,9 +922,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/admin/users/{uuid}:
+  /api/admin/users/{user_id}:
     parameters:
-      - $ref: '#/components/parameters/UserUUID'
+      - $ref: '#/components/parameters/UserID'
     patch:
       tags: [Admin Users]
       summary: Update a user
@@ -951,9 +951,9 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /api/admin/users/{uuid}/password:
+  /api/admin/users/{user_id}/password:
     parameters:
-      - $ref: '#/components/parameters/UserUUID'
+      - $ref: '#/components/parameters/UserID'
     post:
       tags: [Admin Users]
       summary: Reset a user's password and revoke existing sessions
@@ -1125,7 +1125,7 @@ paths:
     get:
       tags: [Admin Insights]
       summary: List administrative change history (admin only)
-      description: Append-only history of committed user, organization and topic mutations. Newest UUIDv7 first. The cursor is exclusive; pass next_cursor as before on the next request. System or CLI operations have a null actor_uuid and actor_name of system. Topic metadata contains changed property names, not confidential content. No historical events are backfilled.
+      description: Append-only history of committed user, organization and topic mutations. Newest UUIDv7 first. The cursor is exclusive; pass next_cursor as before on the next request. System or CLI operations have a null actor_id and actor_name of system. Topic metadata contains changed property names, not confidential content. No historical events are backfilled.
       operationId: listAdminAuditLogs
       parameters:
         - name: limit
@@ -1134,10 +1134,10 @@ paths:
         - name: before
           in: query
           schema: {type: string, format: uuid}
-        - name: actor_uuid
+        - name: actor_id
           in: query
           schema: {type: string, format: uuid}
-        - name: target_uuid
+        - name: target_id
           in: query
           schema: {type: string, format: uuid}
         - name: action
@@ -1252,7 +1252,7 @@ paths:
         - $ref: '#/components/parameters/DivisionCode'
         - $ref: '#/components/parameters/DivisionLimit'
         - $ref: '#/components/parameters/DivisionBefore'
-        - name: topic_uuid
+        - name: topic_id
           in: query
           schema: {type: string, format: uuid}
         - name: action
@@ -1329,8 +1329,8 @@ components:
       name: sdms_session
 
   parameters:
-    NotificationUUID:
-      name: uuid
+    NotificationID:
+      name: notification_id
       in: path
       required: true
       description: UUID of a notification owned by the signed-in user
@@ -1362,23 +1362,23 @@ components:
       in: query
       description: Omit to include both semesters
       schema: {type: integer, enum: [1, 2]}
-    TopicUUID:
-      name: uuid
+    TopicID:
+      name: topic_id
       in: path
       required: true
       schema: {type: string, format: uuid}
-    UploadUUID:
-      name: uuid
+    UploadID:
+      name: file_id
       in: path
       required: true
       schema: {type: string, format: uuid}
-    FileUUID:
-      name: uuid
+    FileID:
+      name: file_id
       in: path
       required: true
       schema: {type: string, format: uuid}
-    UserUUID:
-      name: uuid
+    UserID:
+      name: user_id
       in: path
       required: true
       schema: {type: string, format: uuid}
@@ -1428,18 +1428,18 @@ components:
   schemas:
     SubmissionDraft:
       type: object
-      required: [uuid, values, revision, updated_at]
+      required: [draft_id, values, revision, updated_at]
       properties:
-        uuid: {type: string, format: uuid}
+        draft_id: {type: string, format: uuid}
         values: {type: object, additionalProperties: true}
         revision: {type: integer, format: int64, minimum: 1}
         updated_at: {type: string, format: date-time}
     PersonalNotification:
       type: object
-      required: [uuid, topic_uuid, title, kind, due_date, read_at, created_at]
+      required: [notification_id, topic_id, title, kind, due_date, read_at, created_at]
       properties:
-        uuid: {type: string, format: uuid}
-        topic_uuid: {type: string, format: uuid}
+        notification_id: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         title: {type: string}
         kind: {type: string, enum: [assigned, deadline_changed, due_soon, overdue]}
         due_date: {type: string, format: date}
@@ -1488,9 +1488,9 @@ components:
           type: array
           items:
             type: object
-            required: [uuid, title, due_date, is_secret, required_count, submitted_count, outstanding_count, status]
+            required: [topic_id, title, due_date, is_secret, required_count, submitted_count, outstanding_count, status]
             properties:
-              uuid: {type: string, format: uuid}
+              topic_id: {type: string, format: uuid}
               title: {type: string}
               due_date: {type: string, format: date}
               is_secret: {type: boolean}
@@ -1605,14 +1605,14 @@ components:
             bytes: {type: integer, format: int64}
     AuditLog:
       type: object
-      required: [uuid, actor_uuid, actor_name, action, resource, target_uuid, metadata, created_at]
+      required: [audit_id, actor_id, actor_name, action, resource, target_id, metadata, created_at]
       properties:
-        uuid: {type: string, format: uuid}
-        actor_uuid: {type: string, format: uuid, nullable: true}
+        audit_id: {type: string, format: uuid}
+        actor_id: {type: string, format: uuid, nullable: true}
         actor_name: {type: string}
         action: {type: string, example: user.updated}
         resource: {type: string, enum: [user, division, academic_year, topic]}
-        target_uuid: {type: string, format: uuid, nullable: true}
+        target_id: {type: string, format: uuid, nullable: true}
         metadata: {type: object, additionalProperties: true}
         created_at: {type: string, format: date-time}
     AuditPage:
@@ -1664,9 +1664,9 @@ components:
         password: {type: string, format: password}
     Division:
       type: object
-      required: [uuid, code, name, short_name]
+      required: [division_id, code, name, short_name]
       properties:
-        uuid: {type: string, format: uuid}
+        division_id: {type: string, format: uuid}
         code: {type: string}
         name: {type: string}
         short_name: {type: string}
@@ -1679,9 +1679,9 @@ components:
             sort_order: {type: integer, format: int32}
     CurrentUser:
       type: object
-      required: [uuid, username, prefix, first_name, last_name, full_name, role, is_exec, is_admin, divisions, head_divisions]
+      required: [user_id, username, prefix, first_name, last_name, full_name, role, is_exec, is_admin, divisions, head_divisions]
       properties:
-        uuid: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
         username: {type: string}
         prefix: {type: string}
         first_name: {type: string}
@@ -1699,9 +1699,9 @@ components:
           items: {$ref: '#/components/schemas/Division'}
     DirectoryUser:
       type: object
-      required: [uuid, prefix, first_name, last_name, full_name, divisions, is_topic_assignee_eligible]
+      required: [user_id, prefix, first_name, last_name, full_name, divisions, is_topic_assignee_eligible]
       properties:
-        uuid: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
         prefix: {type: string}
         first_name: {type: string}
         last_name: {type: string}
@@ -1715,18 +1715,18 @@ components:
           description: True for active non-admin accounts, including executives and division heads. False for administrators, even when also executives.
     AcademicYear:
       type: object
-      required: [uuid, year, is_current, current_semester]
+      required: [academic_year_id, year, is_current, current_semester]
       properties:
-        uuid: {type: string, format: uuid}
+        academic_year_id: {type: string, format: uuid}
         year: {type: integer, format: int32}
         is_current: {type: boolean}
         current_semester: {type: integer, format: int32}
 
     TopicField:
       type: object
-      required: [uuid, position, type, label, required, options]
+      required: [field_id, position, type, label, required, options]
       properties:
-        uuid: {type: string, format: uuid}
+        field_id: {type: string, format: uuid}
         position: {type: integer, format: int32}
         type:
           type: string
@@ -1739,27 +1739,27 @@ components:
           items: {type: string}
     Topic:
       type: object
-      required: [uuid, division, academic_year, semester, title, due_date, is_open, is_secret, created_by_uuid, fields, assignee_count, created_at, updated_at]
+      required: [topic_id, division, academic_year, semester, title, due_date, is_open, is_secret, created_by_id, fields, assignee_count, created_at, updated_at]
       properties:
-        uuid: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         division: {$ref: '#/components/schemas/Division'}
         academic_year:
           type: object
-          required: [uuid, year]
+          required: [academic_year_id, year]
           properties:
-            uuid: {type: string, format: uuid}
+            academic_year_id: {type: string, format: uuid}
             year: {type: integer, format: int32}
         semester: {type: integer, format: int32}
         title: {type: string}
         due_date: {type: string, format: date}
         is_open: {type: boolean}
         is_secret: {type: boolean}
-        created_by_uuid: {type: string, format: uuid}
+        created_by_id: {type: string, format: uuid}
         fields:
           type: array
           items: {$ref: '#/components/schemas/TopicField'}
         assignee_count: {type: integer}
-        assignee_uuids:
+        assignee_ids:
           type: array
           description: Included for users allowed to manage the topic.
           items: {type: string, format: uuid}
@@ -1770,7 +1770,7 @@ components:
       type: object
       required: [position, type, label]
       properties:
-        uuid:
+        field_id:
           type: string
           format: uuid
           description: Required for an existing field during topic update.
@@ -1786,16 +1786,16 @@ components:
           items: {type: string}
     CreateTopicRequest:
       type: object
-      required: [division_uuid, title, due_date, fields]
+      required: [division_id, title, due_date, fields]
       properties:
-        division_uuid: {type: string, format: uuid}
+        division_id: {type: string, format: uuid}
         title: {type: string}
         due_date: {type: string, format: date}
         is_secret: {type: boolean, default: false}
         fields:
           type: array
           items: {$ref: '#/components/schemas/TopicFieldInput'}
-        assignee_uuids:
+        assignee_ids:
           type: array
           nullable: true
           description: Exact active non-admin accounts required to submit. Omit or use null to assign all active non-admin accounts.
@@ -1809,14 +1809,14 @@ components:
         fields:
           type: array
           items: {$ref: '#/components/schemas/TopicFieldInput'}
-        assignee_uuids:
+        assignee_ids:
           type: array
           description: Full replacement list of users required to submit. Newly assigned users must be active non-admin accounts.
           items: {type: string, format: uuid}
     TopicListItem:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         semester: {type: integer}
         title: {type: string}
         due_date: {type: string, format: date}
@@ -1837,9 +1837,9 @@ components:
         division: {$ref: '#/components/schemas/DivisionWithSort'}
         academic_year:
           type: object
-          required: [uuid, year, is_current]
+          required: [academic_year_id, year, is_current]
           properties:
-            uuid: {type: string, format: uuid}
+            academic_year_id: {type: string, format: uuid}
             year: {type: integer, format: int32}
             is_current: {type: boolean}
         topics:
@@ -1849,8 +1849,8 @@ components:
     SubmissionFile:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
-        field_uuid: {type: string, format: uuid}
+        file_id: {type: string, format: uuid}
+        field_id: {type: string, format: uuid}
         original_name: {type: string}
         mime_type: {type: string}
         size_bytes: {type: integer, format: int64}
@@ -1858,7 +1858,7 @@ components:
     SubmissionUser:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
         username: {type: string}
         prefix: {type: string}
         first_name: {type: string}
@@ -1867,7 +1867,7 @@ components:
     SubmissionItem:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        submission_id: {type: string, format: uuid}
         values:
           type: object
           additionalProperties: true
@@ -1899,24 +1899,24 @@ components:
     PendingTopic:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         division: {$ref: '#/components/schemas/Division'}
         academic_year:
           type: object
           properties:
-            uuid: {type: string, format: uuid}
+            academic_year_id: {type: string, format: uuid}
             year: {type: integer}
         semester: {type: integer}
         title: {type: string}
         due_date: {type: string, format: date}
         is_secret: {type: boolean}
         status: {type: string}
-        created_by_uuid: {type: string, format: uuid}
+        created_by_id: {type: string, format: uuid}
     TopicSubmissionRow:
       type: object
       properties:
         user: {$ref: '#/components/schemas/SubmissionUser'}
-        submission_uuid: {type: string, format: uuid, nullable: true}
+        submission_id: {type: string, format: uuid, nullable: true}
         values:
           type: object
           additionalProperties: true
@@ -1936,9 +1936,9 @@ components:
     Upload:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
-        topic_uuid: {type: string, format: uuid}
-        field_uuid: {type: string, format: uuid}
+        file_id: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
+        field_id: {type: string, format: uuid}
         original_name: {type: string}
         mime_type: {type: string}
         size_bytes: {type: integer, format: int64}
@@ -1995,7 +1995,7 @@ components:
     HomePendingTopic:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         title: {type: string}
         division: {$ref: '#/components/schemas/DivisionWithSort'}
         academic_year: {type: integer, format: int32}
@@ -2006,8 +2006,8 @@ components:
     HomeRecentSubmission:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
-        topic_uuid: {type: string, format: uuid}
+        submission_id: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         title: {type: string}
         division: {$ref: '#/components/schemas/DivisionWithSort'}
         academic_year: {type: integer, format: int32}
@@ -2036,8 +2036,8 @@ components:
     PortfolioSubmission:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
-        topic_uuid: {type: string, format: uuid}
+        submission_id: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         topic_title: {type: string}
         division: {$ref: '#/components/schemas/Division'}
         semester: {type: integer}
@@ -2067,7 +2067,7 @@ components:
     SearchTopic:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        topic_id: {type: string, format: uuid}
         title: {type: string}
         division: {$ref: '#/components/schemas/Division'}
         academic_year: {type: integer}
@@ -2078,7 +2078,7 @@ components:
     SearchItem:
       type: object
       properties:
-        submission_uuid: {type: string, format: uuid}
+        submission_id: {type: string, format: uuid}
         topic: {$ref: '#/components/schemas/SearchTopic'}
         submitted_by: {$ref: '#/components/schemas/SubmissionUser'}
         values: {type: object, additionalProperties: true}
@@ -2109,7 +2109,7 @@ components:
     AdminUser:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
         username: {type: string}
         prefix: {type: string}
         first_name: {type: string}
@@ -2172,13 +2172,13 @@ components:
               nullable: true
     SetDivisionHeadRequest:
       type: object
-      required: [user_uuid]
+      required: [user_id]
       properties:
-        user_uuid: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
     AdminAcademicYear:
       type: object
       properties:
-        uuid: {type: string, format: uuid}
+        academic_year_id: {type: string, format: uuid}
         year: {type: integer, format: int32}
         is_current: {type: boolean}
         current_semester: {type: integer, format: int32}

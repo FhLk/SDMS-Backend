@@ -53,19 +53,19 @@ func (r *trackingReadCloser) Close() error {
 }
 
 func TestArchiveStreamOpensOneObjectAtATimeAndUsesSafeNames(t *testing.T) {
-	firstUUID := uuid.MustParse("0199d70a-0000-7000-8000-000000000001")
-	secondUUID := uuid.MustParse("0199d70a-0000-7000-8000-000000000002")
+	firstID := uuid.MustParse("0199d70a-0000-7000-8000-000000000001")
+	secondID := uuid.MustParse("0199d70a-0000-7000-8000-000000000002")
 	store := &trackingStore{objects: map[string][]byte{
 		"first":  []byte("เนื้อหาไฟล์แรก"),
 		"second": bytes.Repeat([]byte("second-file"), 1024),
 	}}
 	files := []archiveFileRow{
 		{
-			FileUUID: firstUUID, ObjectKey: "first", OriginalName: `../../รายงาน?.txt`,
+			FileID: firstID, ObjectKey: "first", OriginalName: `../../รายงาน?.txt`,
 			AcademicYear: 2569, DivisionCode: `aca/../other`, TopicTitle: `../หัวข้อ`, CreatedAt: time.Now(),
 		},
 		{
-			FileUUID: secondUUID, ObjectKey: "second", OriginalName: `หลักฐาน\สรุป.pdf`,
+			FileID: secondID, ObjectKey: "second", OriginalName: `หลักฐาน\สรุป.pdf`,
 			AcademicYear: 2569, DivisionCode: "aca", TopicTitle: "หัวข้อ", CreatedAt: time.Now(),
 		},
 	}

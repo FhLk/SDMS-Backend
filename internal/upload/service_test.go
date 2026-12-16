@@ -14,13 +14,13 @@ import (
 func TestUploadRejectsSizeHintOverLimitBeforeStorage(t *testing.T) {
 	service := NewService(nil, nil, 24*time.Hour)
 	_, err := service.Upload(context.Background(), UploadInput{
-		TopicUUID:      uuid.New(),
-		FieldUUID:      uuid.New(),
-		UploadedByUUID: uuid.New(),
-		OriginalName:   "large.pdf",
-		MimeType:       "application/pdf",
-		SizeHint:       MaxFileSize + 1,
-		Content:        strings.NewReader("not read"),
+		TopicID:      uuid.New(),
+		FieldID:      uuid.New(),
+		UploadedByID: uuid.New(),
+		OriginalName: "large.pdf",
+		MimeType:     "application/pdf",
+		SizeHint:     MaxFileSize + 1,
+		Content:      strings.NewReader("not read"),
 	})
 	if !errors.Is(err, ErrFileTooLarge) {
 		t.Fatalf("Upload() error = %v, want ErrFileTooLarge", err)

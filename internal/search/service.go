@@ -56,8 +56,8 @@ type Input struct {
 }
 
 type File struct {
-	UUID         uuid.UUID
-	FieldUUID    uuid.UUID
+	ID           uuid.UUID `gorm:"column:uuid"`
+	FieldID      uuid.UUID `gorm:"column:field_uuid"`
 	OriginalName string
 	MimeType     string
 	SizeBytes    int64
@@ -66,7 +66,7 @@ type File struct {
 }
 
 type Topic struct {
-	UUID         uuid.UUID
+	ID           uuid.UUID `gorm:"column:uuid"`
 	Title        string
 	Division     model.Division
 	AcademicYear int16
@@ -77,14 +77,14 @@ type Topic struct {
 }
 
 type Item struct {
-	SubmissionUUID uuid.UUID
-	Topic          Topic
-	SubmittedBy    model.User
-	Values         json.RawMessage
-	Files          []File
-	Status         string
-	SubmittedAt    time.Time
-	UpdatedAt      time.Time
+	SubmissionID uuid.UUID `gorm:"column:submission_uuid"`
+	Topic        Topic
+	SubmittedBy  model.User
+	Values       json.RawMessage
+	Files        []File
+	Status       string
+	SubmittedAt  time.Time
+	UpdatedAt    time.Time
 }
 
 type Result struct {
@@ -106,48 +106,48 @@ func NewService(db *gorm.DB) *Service {
 }
 
 type itemRow struct {
-	SubmissionUUID uuid.UUID
-	Values         datatypes.JSON
-	SubmittedAt    time.Time
-	UpdatedAt      time.Time
-	TopicUUID      uuid.UUID
-	TopicTitle     string
-	DueDate        time.Time
-	Semester       int16
-	IsOpen         bool
-	IsSecret       bool
-	DivisionUUID   uuid.UUID
-	DivisionCode   string
-	DivisionName   string
-	DivisionShort  string
-	DivisionOrder  int16
-	AcademicYear   int16
-	UserUUID       uuid.UUID
-	Username       string
-	Prefix         string
-	FirstName      string
-	LastName       string
-}
-
-type fileRow struct {
-	SubmissionUUID uuid.UUID
-	FileUUID       uuid.UUID
-	FieldUUID      uuid.UUID
-	OriginalName   string
-	MimeType       string
-	SizeBytes      int64
-	Position       int16
-	CreatedAt      time.Time
-}
-
-type topicRow struct {
-	TopicUUID     uuid.UUID
+	SubmissionID  uuid.UUID `gorm:"column:submission_uuid"`
+	Values        datatypes.JSON
+	SubmittedAt   time.Time
+	UpdatedAt     time.Time
+	TopicID       uuid.UUID `gorm:"column:topic_uuid"`
 	TopicTitle    string
 	DueDate       time.Time
 	Semester      int16
 	IsOpen        bool
 	IsSecret      bool
-	DivisionUUID  uuid.UUID
+	DivisionID    uuid.UUID `gorm:"column:division_uuid"`
+	DivisionCode  string
+	DivisionName  string
+	DivisionShort string
+	DivisionOrder int16
+	AcademicYear  int16
+	UserID        uuid.UUID `gorm:"column:user_uuid"`
+	Username      string
+	Prefix        string
+	FirstName     string
+	LastName      string
+}
+
+type fileRow struct {
+	SubmissionID uuid.UUID `gorm:"column:submission_uuid"`
+	FileID       uuid.UUID `gorm:"column:file_uuid"`
+	FieldID      uuid.UUID `gorm:"column:field_uuid"`
+	OriginalName string
+	MimeType     string
+	SizeBytes    int64
+	Position     int16
+	CreatedAt    time.Time
+}
+
+type topicRow struct {
+	TopicID       uuid.UUID `gorm:"column:topic_uuid"`
+	TopicTitle    string
+	DueDate       time.Time
+	Semester      int16
+	IsOpen        bool
+	IsSecret      bool
+	DivisionID    uuid.UUID `gorm:"column:division_uuid"`
 	DivisionCode  string
 	DivisionName  string
 	DivisionShort string
@@ -234,7 +234,7 @@ func (s *Service) Search(ctx context.Context, input Input) (Result, error) {
 			result.Topics = buildTopics(topicRows)
 		}
 
-		files, err := listResultFiles(tx, resultSubmissionUUIDs(rows))
+		files, err := listResultFiles(tx, resultSubmissionIDs(rows))
 		if err != nil {
 			return err
 		}
@@ -251,7 +251,7 @@ func (s *Service) Search(ctx context.Context, input Input) (Result, error) {
 }
 
 func normalizeInput(input Input) (Input, error) {
-	if input.Profile.User.UUID == uuid.Nil {
+	if input.Profile.User.ID == uuid.Nil {
 		return Input{}, ErrInvalidProfile
 	}
 	input.Query = strings.TrimSpace(input.Query)
@@ -367,28 +367,28 @@ func searchableTopics(db *gorm.DB, input Input) *gorm.DB {
 
 // applyTopicSubmitterFilter prevents a by filter from becoming a side channel
 // that reveals whether another person submitted to a secret topic.
-func applyTopicSubmitterFilter(query *gorm.DB, profile auth.Profile, submitterUUID uuid.UUID) *gorm.DB {
+func applyTopicSubmitterFilter(query *gorm.DB, profile auth.Profile, submitterID uuid.UUID) *gorm.DB {
 	predicate := `EXISTS (
 		SELECT 1 FROM submissions AS filtered_submission
 		WHERE filtered_submission.topic_uuid = topics.uuid
 			AND filtered_submission.user_uuid = ?`
-	arguments := []any{submitterUUID}
+	arguments := []any{submitterID}
 	if !profile.User.IsExec {
 		predicate += ` AND (
 			topics.is_secret = FALSE OR
 			topics.created_by_uuid = ? OR
 			filtered_submission.user_uuid = ?`
-		arguments = append(arguments, profile.User.UUID, profile.User.UUID)
+		arguments = append(arguments, profile.User.ID, profile.User.ID)
 
-		headDivisionUUIDs := make([]uuid.UUID, 0, len(profile.HeadDivisions))
+		headDivisionIDs := make([]uuid.UUID, 0, len(profile.HeadDivisions))
 		for _, division := range profile.HeadDivisions {
-			if division.UUID != uuid.Nil {
-				headDivisionUUIDs = append(headDivisionUUIDs, division.UUID)
+			if division.ID != uuid.Nil {
+				headDivisionIDs = append(headDivisionIDs, division.ID)
 			}
 		}
-		if len(headDivisionUUIDs) > 0 {
+		if len(headDivisionIDs) > 0 {
 			predicate += " OR topics.division_uuid IN ?"
-			arguments = append(arguments, headDivisionUUIDs)
+			arguments = append(arguments, headDivisionIDs)
 		}
 		predicate += ")"
 	}
@@ -403,25 +403,25 @@ func applyVisibility(query *gorm.DB, profile auth.Profile) *gorm.DB {
 		return query
 	}
 
-	headDivisionUUIDs := make([]uuid.UUID, 0, len(profile.HeadDivisions))
+	headDivisionIDs := make([]uuid.UUID, 0, len(profile.HeadDivisions))
 	for _, division := range profile.HeadDivisions {
-		if division.UUID != uuid.Nil {
-			headDivisionUUIDs = append(headDivisionUUIDs, division.UUID)
+		if division.ID != uuid.Nil {
+			headDivisionIDs = append(headDivisionIDs, division.ID)
 		}
 	}
-	if len(headDivisionUUIDs) > 0 {
+	if len(headDivisionIDs) > 0 {
 		return query.Where(`(
 			topics.is_secret = FALSE OR
 			submissions.user_uuid = ? OR
 			topics.created_by_uuid = ? OR
 			topics.division_uuid IN ?
-		)`, profile.User.UUID, profile.User.UUID, headDivisionUUIDs)
+		)`, profile.User.ID, profile.User.ID, headDivisionIDs)
 	}
 	return query.Where(`(
 		topics.is_secret = FALSE OR
 		submissions.user_uuid = ? OR
 		topics.created_by_uuid = ?
-	)`, profile.User.UUID, profile.User.UUID)
+	)`, profile.User.ID, profile.User.ID)
 }
 
 // applyTopicVisibility uses the same secret-topic boundary as answer search,
@@ -431,10 +431,10 @@ func applyTopicVisibility(query *gorm.DB, profile auth.Profile) *gorm.DB {
 		return query
 	}
 
-	headDivisionUUIDs := make([]uuid.UUID, 0, len(profile.HeadDivisions))
+	headDivisionIDs := make([]uuid.UUID, 0, len(profile.HeadDivisions))
 	for _, division := range profile.HeadDivisions {
-		if division.UUID != uuid.Nil {
-			headDivisionUUIDs = append(headDivisionUUIDs, division.UUID)
+		if division.ID != uuid.Nil {
+			headDivisionIDs = append(headDivisionIDs, division.ID)
 		}
 	}
 	visibility := `(
@@ -450,18 +450,18 @@ func applyTopicVisibility(query *gorm.DB, profile auth.Profile) *gorm.DB {
 			WHERE visible_assignment.topic_uuid = topics.uuid
 				AND visible_assignment.user_uuid = ?
 		)`
-	arguments := []any{profile.User.UUID, profile.User.UUID, profile.User.UUID}
-	if len(headDivisionUUIDs) > 0 {
+	arguments := []any{profile.User.ID, profile.User.ID, profile.User.ID}
+	if len(headDivisionIDs) > 0 {
 		visibility += " OR topics.division_uuid IN ?"
-		arguments = append(arguments, headDivisionUUIDs)
+		arguments = append(arguments, headDivisionIDs)
 	}
 	visibility += ")"
 	return query.Where(visibility, arguments...)
 }
 
-func listResultFiles(db *gorm.DB, submissionUUIDs []uuid.UUID) ([]fileRow, error) {
+func listResultFiles(db *gorm.DB, submissionIDs []uuid.UUID) ([]fileRow, error) {
 	rows := make([]fileRow, 0)
-	if len(submissionUUIDs) == 0 {
+	if len(submissionIDs) == 0 {
 		return rows, nil
 	}
 	err := db.Table("files").
@@ -474,7 +474,7 @@ func listResultFiles(db *gorm.DB, submissionUUIDs []uuid.UUID) ([]fileRow, error
 			files.size_bytes,
 			files.position,
 			files.created_at`).
-		Where("files.submission_uuid IN ? AND files.status = ?", submissionUUIDs, model.FileAttached).
+		Where("files.submission_uuid IN ? AND files.status = ?", submissionIDs, model.FileAttached).
 		Order("files.submission_uuid, files.field_uuid, files.position, files.created_at, files.uuid").
 		Scan(&rows).Error
 	if err != nil {
@@ -483,10 +483,10 @@ func listResultFiles(db *gorm.DB, submissionUUIDs []uuid.UUID) ([]fileRow, error
 	return rows, nil
 }
 
-func resultSubmissionUUIDs(rows []itemRow) []uuid.UUID {
+func resultSubmissionIDs(rows []itemRow) []uuid.UUID {
 	values := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
-		values = append(values, row.SubmissionUUID)
+		values = append(values, row.SubmissionID)
 	}
 	return values
 }
@@ -494,9 +494,9 @@ func resultSubmissionUUIDs(rows []itemRow) []uuid.UUID {
 func buildItems(rows []itemRow, fileRows []fileRow) []Item {
 	filesBySubmission := make(map[uuid.UUID][]File)
 	for _, row := range fileRows {
-		filesBySubmission[row.SubmissionUUID] = append(filesBySubmission[row.SubmissionUUID], File{
-			UUID:         row.FileUUID,
-			FieldUUID:    row.FieldUUID,
+		filesBySubmission[row.SubmissionID] = append(filesBySubmission[row.SubmissionID], File{
+			ID:           row.FileID,
+			FieldID:      row.FieldID,
 			OriginalName: row.OriginalName,
 			MimeType:     row.MimeType,
 			SizeBytes:    row.SizeBytes,
@@ -507,17 +507,17 @@ func buildItems(rows []itemRow, fileRows []fileRow) []Item {
 
 	items := make([]Item, 0, len(rows))
 	for _, row := range rows {
-		files := filesBySubmission[row.SubmissionUUID]
+		files := filesBySubmission[row.SubmissionID]
 		if files == nil {
 			files = make([]File, 0)
 		}
 		items = append(items, Item{
-			SubmissionUUID: row.SubmissionUUID,
+			SubmissionID: row.SubmissionID,
 			Topic: Topic{
-				UUID:  row.TopicUUID,
+				ID:    row.TopicID,
 				Title: row.TopicTitle,
 				Division: model.Division{
-					UUIDModel: model.UUIDModel{UUID: row.DivisionUUID},
+					IDModel:   model.IDModel{ID: row.DivisionID},
 					Code:      row.DivisionCode,
 					Name:      row.DivisionName,
 					ShortName: row.DivisionShort,
@@ -530,7 +530,7 @@ func buildItems(rows []itemRow, fileRows []fileRow) []Item {
 				IsSecret:     row.IsSecret,
 			},
 			SubmittedBy: model.User{
-				UUIDModel: model.UUIDModel{UUID: row.UserUUID},
+				IDModel:   model.IDModel{ID: row.UserID},
 				Username:  row.Username,
 				Prefix:    row.Prefix,
 				FirstName: row.FirstName,
@@ -550,10 +550,10 @@ func buildTopics(rows []topicRow) []Topic {
 	topics := make([]Topic, 0, len(rows))
 	for _, row := range rows {
 		topics = append(topics, Topic{
-			UUID:  row.TopicUUID,
+			ID:    row.TopicID,
 			Title: row.TopicTitle,
 			Division: model.Division{
-				UUIDModel: model.UUIDModel{UUID: row.DivisionUUID},
+				IDModel:   model.IDModel{ID: row.DivisionID},
 				Code:      row.DivisionCode,
 				Name:      row.DivisionName,
 				ShortName: row.DivisionShort,

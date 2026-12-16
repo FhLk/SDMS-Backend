@@ -19,41 +19,41 @@ import (
 )
 
 func TestSubmissionHandlerUpsertUsesAuthenticatedUser(t *testing.T) {
-	userUUID := uuid.New()
-	topicUUID := uuid.New()
-	fieldUUID := uuid.New()
-	submissionUUID := uuid.New()
+	userID := uuid.New()
+	topicID := uuid.New()
+	fieldID := uuid.New()
+	submissionID := uuid.New()
 	dueDate := time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC)
 	submittedAt := time.Date(2026, time.October, 13, 8, 0, 0, 0, time.UTC)
 	status := submission.StatusSubmitted
 	service := &stubSubmissionService{}
 	service.upsert = func(_ context.Context, input submission.UpsertInput) (submission.Detail, error) {
-		if input.UserUUID != userUUID || input.TopicUUID != topicUUID {
-			t.Fatalf("upsert identity = %s/%s", input.UserUUID, input.TopicUUID)
+		if input.UserID != userID || input.TopicID != topicID {
+			t.Fatalf("upsert identity = %s/%s", input.UserID, input.TopicID)
 		}
-		if got := string(input.Values[fieldUUID.String()]); got != `"คำตอบ"` {
+		if got := string(input.Values[fieldID.String()]); got != `"คำตอบ"` {
 			t.Fatalf("value = %s", got)
 		}
 		return submission.Detail{
 			Topic: model.Topic{
-				UUIDModel:    model.UUIDModel{UUID: topicUUID},
-				Division:     model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "aca", Name: "ฝ่ายวิชาการ", ShortName: "วิชาการ"},
-				AcademicYear: model.AcademicYear{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Year: 2569},
+				IDModel:      model.IDModel{ID: topicID},
+				Division:     model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "aca", Name: "ฝ่ายวิชาการ", ShortName: "วิชาการ"},
+				AcademicYear: model.AcademicYear{IDModel: model.IDModel{ID: uuid.New()}, Year: 2569},
 				Title:        "แบบส่ง",
 				DueDate:      dueDate,
 				IsOpen:       true,
 				Fields: []model.TopicField{{
-					UUIDModel: model.UUIDModel{UUID: fieldUUID},
-					Position:  1,
-					Type:      model.FieldText,
-					Label:     "รายละเอียด",
-					Required:  true,
-					Options:   datatypes.JSON([]byte(`[]`)),
+					IDModel:  model.IDModel{ID: fieldID},
+					Position: 1,
+					Type:     model.FieldText,
+					Label:    "รายละเอียด",
+					Required: true,
+					Options:  datatypes.JSON([]byte(`[]`)),
 				}},
 			},
 			Submission: &model.Submission{
-				UUIDModel:   model.UUIDModel{UUID: submissionUUID},
-				Values:      datatypes.JSON([]byte(`{"` + fieldUUID.String() + `":"คำตอบ"}`)),
+				IDModel:     model.IDModel{ID: submissionID},
+				Values:      datatypes.JSON([]byte(`{"` + fieldID.String() + `":"คำตอบ"}`)),
 				SubmittedAt: submittedAt,
 				UpdatedAt:   submittedAt,
 			},
@@ -62,9 +62,9 @@ func TestSubmissionHandlerUpsertUsesAuthenticatedUser(t *testing.T) {
 		}, nil
 	}
 
-	app := newSubmissionHandlerTestApp(userUUID, service)
-	body := []byte(`{"values":{"` + fieldUUID.String() + `":"คำตอบ"}}`)
-	request := httptest.NewRequest(http.MethodPut, "/topics/"+topicUUID.String()+"/my-submission", bytes.NewReader(body))
+	app := newSubmissionHandlerTestApp(userID, service)
+	body := []byte(`{"values":{"` + fieldID.String() + `":"คำตอบ"}}`)
+	request := httptest.NewRequest(http.MethodPut, "/topics/"+topicID.String()+"/my-submission", bytes.NewReader(body))
 	request.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
 	response, err := app.Test(request)
 	if err != nil {
@@ -76,25 +76,25 @@ func TestSubmissionHandlerUpsertUsesAuthenticatedUser(t *testing.T) {
 	}
 	var decoded mySubmissionResponse
 	decodeSuccessData(t, response, &decoded)
-	if decoded.Submission == nil || decoded.Submission.UUID != submissionUUID || decoded.Submission.Status != submission.StatusSubmitted {
+	if decoded.Submission == nil || decoded.Submission.ID != submissionID || decoded.Submission.Status != submission.StatusSubmitted {
 		t.Fatalf("submission response = %+v", decoded.Submission)
 	}
 }
 
 func TestSubmissionHandlerReturnsAllFieldValidationDetails(t *testing.T) {
-	userUUID := uuid.New()
-	topicUUID := uuid.New()
-	fieldUUID := uuid.New()
+	userID := uuid.New()
+	topicID := uuid.New()
+	fieldID := uuid.New()
 	service := &stubSubmissionService{
 		upsert: func(context.Context, submission.UpsertInput) (submission.Detail, error) {
 			return submission.Detail{}, &submission.ValidationError{Fields: []submission.FieldViolation{
-				{Field: "values." + fieldUUID.String(), FieldUUID: &fieldUUID, Message: "field is required"},
+				{Field: "values." + fieldID.String(), FieldID: &fieldID, Message: "field is required"},
 				{Field: "values.other", Message: "field does not belong to this topic or is hidden"},
 			}}
 		},
 	}
-	app := newSubmissionHandlerTestApp(userUUID, service)
-	request := httptest.NewRequest(http.MethodPut, "/topics/"+topicUUID.String()+"/my-submission", bytes.NewReader([]byte(`{"values":{}}`)))
+	app := newSubmissionHandlerTestApp(userID, service)
+	request := httptest.NewRequest(http.MethodPut, "/topics/"+topicID.String()+"/my-submission", bytes.NewReader([]byte(`{"values":{}}`)))
 	request.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
 	response, err := app.Test(request)
 	if err != nil {
@@ -133,43 +133,43 @@ func TestSubmissionHandlerMapsNotAssignee(t *testing.T) {
 }
 
 func TestSubmissionHandlerListsTopicTableWithFilter(t *testing.T) {
-	userUUID := uuid.New()
-	topicUUID := uuid.New()
-	fieldUUID := uuid.New()
-	submissionUUID := uuid.New()
+	userID := uuid.New()
+	topicID := uuid.New()
+	fieldID := uuid.New()
+	submissionID := uuid.New()
 	service := &stubSubmissionService{
-		listTable: func(_ context.Context, gotTopicUUID uuid.UUID, profile auth.Profile, status string) (submission.TopicTable, error) {
-			if gotTopicUUID != topicUUID || profile.User.UUID != userUUID || status != "done" {
-				t.Fatalf("table input = %s/%s/%q", gotTopicUUID, profile.User.UUID, status)
+		listTable: func(_ context.Context, gotTopicID uuid.UUID, profile auth.Profile, status string) (submission.TopicTable, error) {
+			if gotTopicID != topicID || profile.User.ID != userID || status != "done" {
+				t.Fatalf("table input = %s/%s/%q", gotTopicID, profile.User.ID, status)
 			}
 			return submission.TopicTable{
 				Topic: model.Topic{
-					UUIDModel:    model.UUIDModel{UUID: topicUUID},
-					Division:     model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "aca"},
-					AcademicYear: model.AcademicYear{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Year: 2569},
+					IDModel:      model.IDModel{ID: topicID},
+					Division:     model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "aca"},
+					AcademicYear: model.AcademicYear{IDModel: model.IDModel{ID: uuid.New()}, Year: 2569},
 					Title:        "ตารางคำตอบ",
 					DueDate:      time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC),
 					Fields: []model.TopicField{{
-						UUIDModel: model.UUIDModel{UUID: fieldUUID},
-						Position:  1,
-						Type:      model.FieldText,
-						Label:     "รายละเอียด",
-						Required:  true,
+						IDModel:  model.IDModel{ID: fieldID},
+						Position: 1,
+						Type:     model.FieldText,
+						Label:    "รายละเอียด",
+						Required: true,
 					}},
-					Assignees: []model.TopicAssignee{{UserUUID: userUUID}},
+					Assignees: []model.TopicAssignee{{UserID: userID}},
 				},
 				Rows: []submission.TopicTableRow{{
-					User:           model.User{UUIDModel: model.UUIDModel{UUID: userUUID}, Username: "teacher", FullName: "ครูทดสอบ"},
-					SubmissionUUID: &submissionUUID,
-					Values:         datatypes.JSON([]byte(`{"` + fieldUUID.String() + `":"ส่งแล้ว"}`)),
-					Files:          []model.File{},
-					Status:         submission.StatusSubmitted,
+					User:         model.User{IDModel: model.IDModel{ID: userID}, Username: "teacher", FullName: "ครูทดสอบ"},
+					SubmissionID: &submissionID,
+					Values:       datatypes.JSON([]byte(`{"` + fieldID.String() + `":"ส่งแล้ว"}`)),
+					Files:        []model.File{},
+					Status:       submission.StatusSubmitted,
 				}},
 			}, nil
 		},
 	}
-	app := newSubmissionHandlerTestApp(userUUID, service)
-	request := httptest.NewRequest(http.MethodGet, "/topics/"+topicUUID.String()+"?status=done", nil)
+	app := newSubmissionHandlerTestApp(userID, service)
+	request := httptest.NewRequest(http.MethodGet, "/topics/"+topicID.String()+"?status=done", nil)
 	response, err := app.Test(request)
 	if err != nil {
 		t.Fatalf("app.Test() error = %v", err)
@@ -180,43 +180,43 @@ func TestSubmissionHandlerListsTopicTableWithFilter(t *testing.T) {
 	}
 	var decoded topicSubmissionTableResponse
 	decodeSuccessData(t, response, &decoded)
-	if len(decoded.Rows) != 1 || decoded.Rows[0].SubmissionUUID == nil || *decoded.Rows[0].SubmissionUUID != submissionUUID {
+	if len(decoded.Rows) != 1 || decoded.Rows[0].SubmissionID == nil || *decoded.Rows[0].SubmissionID != submissionID {
 		t.Fatalf("table response = %+v", decoded)
 	}
-	if decoded.Topic.AssigneeUUIDs != nil {
-		t.Fatalf("non-editor response leaked assignee UUIDs: %v", decoded.Topic.AssigneeUUIDs)
+	if decoded.Topic.AssigneeIDs != nil {
+		t.Fatalf("non-editor response leaked assignee UUIDs: %v", decoded.Topic.AssigneeIDs)
 	}
 }
 
-func TestSubmissionHandlerIncludesAssigneeUUIDsForTopicEditor(t *testing.T) {
-	userUUID := uuid.New()
-	topicUUID := uuid.New()
-	otherAssigneeUUID := uuid.New()
+func TestSubmissionHandlerIncludesAssigneeIDsForTopicEditor(t *testing.T) {
+	userID := uuid.New()
+	topicID := uuid.New()
+	otherAssigneeID := uuid.New()
 	service := &stubSubmissionService{
-		listTable: func(_ context.Context, gotTopicUUID uuid.UUID, profile auth.Profile, status string) (submission.TopicTable, error) {
-			if gotTopicUUID != topicUUID || profile.User.UUID != userUUID || status != "" {
-				t.Fatalf("table input = %s/%s/%q", gotTopicUUID, profile.User.UUID, status)
+		listTable: func(_ context.Context, gotTopicID uuid.UUID, profile auth.Profile, status string) (submission.TopicTable, error) {
+			if gotTopicID != topicID || profile.User.ID != userID || status != "" {
+				t.Fatalf("table input = %s/%s/%q", gotTopicID, profile.User.ID, status)
 			}
 			return submission.TopicTable{
 				Topic: model.Topic{
-					UUIDModel:     model.UUIDModel{UUID: topicUUID},
-					Division:      model.Division{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Code: "aca"},
-					AcademicYear:  model.AcademicYear{UUIDModel: model.UUIDModel{UUID: uuid.New()}, Year: 2569},
-					Title:         "หัวข้อที่แก้ไขได้",
-					DueDate:       time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC),
-					CreatedByUUID: userUUID,
-					Fields:        []model.TopicField{},
+					IDModel:      model.IDModel{ID: topicID},
+					Division:     model.Division{IDModel: model.IDModel{ID: uuid.New()}, Code: "aca"},
+					AcademicYear: model.AcademicYear{IDModel: model.IDModel{ID: uuid.New()}, Year: 2569},
+					Title:        "หัวข้อที่แก้ไขได้",
+					DueDate:      time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC),
+					CreatedByID:  userID,
+					Fields:       []model.TopicField{},
 					Assignees: []model.TopicAssignee{
-						{UserUUID: userUUID},
-						{UserUUID: otherAssigneeUUID},
+						{UserID: userID},
+						{UserID: otherAssigneeID},
 					},
 				},
 				Rows: []submission.TopicTableRow{},
 			}, nil
 		},
 	}
-	app := newSubmissionHandlerTestApp(userUUID, service)
-	request := httptest.NewRequest(http.MethodGet, "/topics/"+topicUUID.String(), nil)
+	app := newSubmissionHandlerTestApp(userID, service)
+	request := httptest.NewRequest(http.MethodGet, "/topics/"+topicID.String(), nil)
 	response, err := app.Test(request)
 	if err != nil {
 		t.Fatalf("app.Test() error = %v", err)
@@ -227,8 +227,8 @@ func TestSubmissionHandlerIncludesAssigneeUUIDsForTopicEditor(t *testing.T) {
 	}
 	var decoded topicSubmissionTableResponse
 	decodeSuccessData(t, response, &decoded)
-	if len(decoded.Topic.AssigneeUUIDs) != 2 {
-		t.Fatalf("editor assignee UUIDs = %v, want two", decoded.Topic.AssigneeUUIDs)
+	if len(decoded.Topic.AssigneeIDs) != 2 {
+		t.Fatalf("editor assignee UUIDs = %v, want two", decoded.Topic.AssigneeIDs)
 	}
 }
 
@@ -251,18 +251,18 @@ func TestSubmissionHandlerPendingNamesForbidden(t *testing.T) {
 	assertErrorResponse(t, response, "FORBIDDEN")
 }
 
-func newSubmissionHandlerTestApp(userUUID uuid.UUID, service submissionService) *fiber.App {
+func newSubmissionHandlerTestApp(userID uuid.UUID, service submissionService) *fiber.App {
 	app := fiber.New(fiber.Config{ErrorHandler: handleError})
 	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authenticatedProfileKey, auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: userUUID}}})
+		c.Locals(authenticatedProfileKey, auth.Profile{User: model.User{IDModel: model.IDModel{ID: userID}}})
 		return c.Next()
 	})
 	handler := submissionHandler{service: service}
 	app.Get("/me/pending", handler.listPending)
-	app.Get("/topics/:uuid", handler.listTopicTable)
-	app.Get("/topics/:uuid/my-submission", handler.getMine)
-	app.Put("/topics/:uuid/my-submission", handler.upsert)
-	app.Get("/topics/:uuid/pending-names", handler.listPendingNames)
+	app.Get("/topics/:topic_id", handler.listTopicTable)
+	app.Get("/topics/:topic_id/my-submission", handler.getMine)
+	app.Put("/topics/:topic_id/my-submission", handler.upsert)
+	app.Get("/topics/:topic_id/pending-names", handler.listPendingNames)
 	return app
 }
 
@@ -274,18 +274,18 @@ type stubSubmissionService struct {
 	pendingNames func(context.Context, uuid.UUID, auth.Profile) ([]model.User, error)
 }
 
-func (s *stubSubmissionService) ListPending(ctx context.Context, userUUID uuid.UUID) ([]submission.PendingItem, error) {
+func (s *stubSubmissionService) ListPending(ctx context.Context, userID uuid.UUID) ([]submission.PendingItem, error) {
 	if s.listPending == nil {
 		return nil, errors.New("unexpected ListPending call")
 	}
-	return s.listPending(ctx, userUUID)
+	return s.listPending(ctx, userID)
 }
 
-func (s *stubSubmissionService) GetMine(ctx context.Context, topicUUID, userUUID uuid.UUID) (submission.Detail, error) {
+func (s *stubSubmissionService) GetMine(ctx context.Context, topicID, userID uuid.UUID) (submission.Detail, error) {
 	if s.getMine == nil {
 		return submission.Detail{}, errors.New("unexpected GetMine call")
 	}
-	return s.getMine(ctx, topicUUID, userUUID)
+	return s.getMine(ctx, topicID, userID)
 }
 
 func (s *stubSubmissionService) Upsert(ctx context.Context, input submission.UpsertInput) (submission.Detail, error) {
@@ -295,16 +295,16 @@ func (s *stubSubmissionService) Upsert(ctx context.Context, input submission.Ups
 	return s.upsert(ctx, input)
 }
 
-func (s *stubSubmissionService) ListTopicTable(ctx context.Context, topicUUID uuid.UUID, profile auth.Profile, status string) (submission.TopicTable, error) {
+func (s *stubSubmissionService) ListTopicTable(ctx context.Context, topicID uuid.UUID, profile auth.Profile, status string) (submission.TopicTable, error) {
 	if s.listTable == nil {
 		return submission.TopicTable{}, errors.New("unexpected ListTopicTable call")
 	}
-	return s.listTable(ctx, topicUUID, profile, status)
+	return s.listTable(ctx, topicID, profile, status)
 }
 
-func (s *stubSubmissionService) ListPendingNames(ctx context.Context, topicUUID uuid.UUID, profile auth.Profile) ([]model.User, error) {
+func (s *stubSubmissionService) ListPendingNames(ctx context.Context, topicID uuid.UUID, profile auth.Profile) ([]model.User, error) {
 	if s.pendingNames == nil {
 		return nil, errors.New("unexpected ListPendingNames call")
 	}
-	return s.pendingNames(ctx, topicUUID, profile)
+	return s.pendingNames(ctx, topicID, profile)
 }

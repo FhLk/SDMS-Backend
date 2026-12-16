@@ -45,14 +45,14 @@ func lockSessionUser(tx *gorm.DB, token string, now time.Time) (model.User, erro
 		return model.User{}, err
 	}
 	var user model.User
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND deactivated_at IS NULL", session.UserUUID).Take(&user).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND deactivated_at IS NULL", session.UserID).Take(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return user, ErrUnauthenticated
 		}
 		return user, err
 	}
 	var count int64
-	if err := tx.Model(&model.Session{}).Where("uuid = ? AND expires_at > ?", session.UUID, now).Count(&count).Error; err != nil {
+	if err := tx.Model(&model.Session{}).Where("uuid = ? AND expires_at > ?", session.ID, now).Count(&count).Error; err != nil {
 		return user, err
 	}
 	if count != 1 {
@@ -91,11 +91,11 @@ func (s *Service) UpdateProfile(ctx context.Context, token string, input UpdateP
 		if err != nil {
 			return err
 		}
-		tx = tx.WithContext(audit.WithActor(ctx, user.UUID, user.DisplayName()))
-		if err := tx.Model(&model.User{}).Where("uuid = ?", user.UUID).Updates(updates).Error; err != nil {
+		tx = tx.WithContext(audit.WithActor(ctx, user.ID, user.DisplayName()))
+		if err := tx.Model(&model.User{}).Where("uuid = ?", user.ID).Updates(updates).Error; err != nil {
 			return err
 		}
-		if err := audit.Record(tx, "user.profile_updated", "user", user.UUID, map[string]any{"changed_fields": changed}); err != nil {
+		if err := audit.Record(tx, "user.profile_updated", "user", user.ID, map[string]any{"changed_fields": changed}); err != nil {
 			return err
 		}
 		loader := *s
@@ -129,12 +129,12 @@ func (s *Service) ChangePassword(ctx context.Context, token string, input Change
 		if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.CurrentPassword)) != nil {
 			return ErrWrongPassword
 		}
-		if err := tx.Model(&model.User{}).Where("uuid = ?", user.UUID).Update("password_hash", string(hash)).Error; err != nil {
+		if err := tx.Model(&model.User{}).Where("uuid = ?", user.ID).Update("password_hash", string(hash)).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("user_uuid = ?", user.UUID).Delete(&model.Session{}).Error; err != nil {
+		if err := tx.Where("user_uuid = ?", user.ID).Delete(&model.Session{}).Error; err != nil {
 			return err
 		}
-		return audit.Record(tx.WithContext(audit.WithActor(ctx, user.UUID, user.DisplayName())), "user.password_changed", "user", user.UUID, nil)
+		return audit.Record(tx.WithContext(audit.WithActor(ctx, user.ID, user.DisplayName())), "user.password_changed", "user", user.ID, nil)
 	})
 }

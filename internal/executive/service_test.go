@@ -16,12 +16,12 @@ import (
 
 func TestExecutiveReportAuthorizationAndValidation(t *testing.T) {
 	service := NewService(nil)
-	for _, user := range []model.User{{}, {UUIDModel: model.UUIDModel{UUID: uuid.New()}}, {UUIDModel: model.UUIDModel{UUID: uuid.New()}, IsAdmin: true}} {
+	for _, user := range []model.User{{}, {IDModel: model.IDModel{ID: uuid.New()}}, {IDModel: model.IDModel{ID: uuid.New()}, IsAdmin: true}} {
 		if _, err := service.Report(context.Background(), auth.Profile{User: user}, Filter{}); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("unauthorized report: %v", err)
 		}
 	}
-	profile := auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: uuid.New()}, IsExec: true}}
+	profile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}, IsExec: true}}
 	zero, tooLarge := int16(0), int16(3001)
 	for _, filter := range []Filter{{Year: &zero}, {Year: &tooLarge}, {Semester: &zero}} {
 		if _, err := service.Report(context.Background(), profile, filter); !errors.Is(err, ErrInvalidFilter) {
@@ -59,8 +59,8 @@ func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		topic := model.Topic{DivisionUUID: divisions[division].UUID, AcademicYearUUID: years[year].UUID, Semester: semester,
-			Title: "หัวข้อลับที่ไม่ควรอยู่ในรายงาน", DueDate: date, IsSecret: secret, CreatedByUUID: users[0].UUID}
+		topic := model.Topic{DivisionID: divisions[division].ID, AcademicYearID: years[year].ID, Semester: semester,
+			Title: "หัวข้อลับที่ไม่ควรอยู่ในรายงาน", DueDate: date, IsSecret: secret, CreatedByID: users[0].ID}
 		if err := db.Create(&topic).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 			}
 		}
 		for index, user := range assignees {
-			if err := db.Create(&model.TopicAssignee{TopicUUID: topic.UUID, UserUUID: users[user].UUID}).Error; err != nil {
+			if err := db.Create(&model.TopicAssignee{TopicID: topic.ID, UserID: users[user].ID}).Error; err != nil {
 				t.Fatal(err)
 			}
 			if index < len(submitted) && submitted[index] != "" {
@@ -78,7 +78,7 @@ func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := db.Create(&model.Submission{TopicUUID: topic.UUID, UserUUID: users[user].UUID, SubmittedAt: at, Values: datatypes.JSON(`{}`)}).Error; err != nil {
+				if err := db.Create(&model.Submission{TopicID: topic.ID, UserID: users[user].ID, SubmittedAt: at, Values: datatypes.JSON(`{}`)}).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -126,7 +126,7 @@ func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scoped.ScopeDivision == nil || scoped.ScopeDivision.UUID != divisions[0].UUID || len(scoped.Divisions) != 1 || scoped.School.Current.TopicCount != 2 || scoped.School.Previous.RequiredCount != 1 || *scoped.School.Previous.SubmissionRate != 100 {
+	if scoped.ScopeDivision == nil || scoped.ScopeDivision.ID != divisions[0].ID || len(scoped.Divisions) != 1 || scoped.School.Current.TopicCount != 2 || scoped.School.Previous.RequiredCount != 1 || *scoped.School.Previous.SubmissionRate != 100 {
 		t.Fatalf("division historical comparison: %+v", scoped)
 	}
 	if scoped.Trend[1].School.RequiredCount != 0 || scoped.Trend[3].School.RequiredCount != 4 {
@@ -145,8 +145,8 @@ func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 		t.Fatalf("cross-year comparison: %+v, %v", first.PreviousPeriod, err)
 	}
 	// Executives can retrieve pending names without gaining topic edit rights.
-	pending, err := submission.NewService(db, nil).ListPendingNames(ctx, closed.UUID, profile)
-	if err != nil || len(pending) != 1 || pending[0].UUID != users[1].UUID {
+	pending, err := submission.NewService(db, nil).ListPendingNames(ctx, closed.ID, profile)
+	if err != nil || len(pending) != 1 || pending[0].ID != users[1].ID {
 		t.Fatalf("executive pending names: %+v, %v", pending, err)
 	}
 	missing := int16(2900)
@@ -162,12 +162,12 @@ func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 }
 
 func TestSchoolRateUsesAssignmentTotals(t *testing.T) {
-	divisions := []model.Division{{UUIDModel: model.UUIDModel{UUID: uuid.New()}}, {UUIDModel: model.UUIDModel{UUID: uuid.New()}}}
+	divisions := []model.Division{{IDModel: model.IDModel{ID: uuid.New()}}, {IDModel: model.IDModel{ID: uuid.New()}}}
 	semester := int16(1)
 	period := Period{Year: 2701, Semester: &semester}
 	rows := []aggregate{
-		{Year: 2701, Semester: 1, DivisionUUID: divisions[0].UUID, Metrics: Metrics{RequiredCount: 2, SubmittedCount: 1}},
-		{Year: 2701, Semester: 1, DivisionUUID: divisions[1].UUID, Metrics: Metrics{RequiredCount: 8, SubmittedCount: 8}},
+		{Year: 2701, Semester: 1, DivisionID: divisions[0].ID, Metrics: Metrics{RequiredCount: 2, SubmittedCount: 1}},
+		{Year: 2701, Semester: 1, DivisionID: divisions[1].ID, Metrics: Metrics{RequiredCount: 8, SubmittedCount: 8}},
 	}
 	report := buildReport(period, previousPeriod(period), []Period{period}, divisions, rows, time.Now())
 	if report.School.Current.SubmissionRate == nil || *report.School.Current.SubmissionRate != 90 {

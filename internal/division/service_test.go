@@ -34,17 +34,17 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := auth.Profile{User: users[0], HeadDivisions: divisions[:1]}
-	ctx := audit.WithActor(context.Background(), users[0].UUID, "หัวหน้าฝ่าย")
+	ctx := audit.WithActor(context.Background(), users[0].ID, "หัวหน้าฝ่าย")
 	var year model.AcademicYear
 	if err := db.Where("is_current").Take(&year).Error; err != nil {
 		t.Fatal(err)
 	}
 	topics := topic.NewService(db)
-	assignees := []uuid.UUID{users[1].UUID, users[2].UUID}
+	assignees := []uuid.UUID{users[1].ID, users[2].ID}
 	create := func(division int, title, due string) model.Topic {
 		t.Helper()
-		value, err := topics.Create(ctx, topic.CreateInput{DivisionUUID: divisions[division].UUID, CreatedByUUID: users[0].UUID,
-			Title: title, DueDate: due, IsSecret: true, AssigneeUUIDs: &assignees, Fields: []topic.FieldInput{{Type: model.FieldText, Label: "คำตอบ"}}})
+		value, err := topics.Create(ctx, topic.CreateInput{DivisionID: divisions[division].ID, CreatedByID: users[0].ID,
+			Title: title, DueDate: due, IsSecret: true, AssigneeIDs: &assignees, Fields: []topic.FieldInput{{Type: model.FieldText, Label: "คำตอบ"}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,11 +57,11 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 	create(0, "Later", "2026-12-18")
 	overdue := create(0, "Overdue", "2026-12-09")
 	closed := create(0, "Closed", "2026-12-09")
-	if _, err := topics.SetOpen(ctx, closed.UUID, false); err != nil {
+	if _, err := topics.SetOpen(ctx, closed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	other := create(1, "Other division secret", "2026-12-09")
-	if err := db.Create(&model.Submission{TopicUUID: near.UUID, UserUUID: users[1].UUID, SubmittedAt: now}).Error; err != nil {
+	if err := db.Create(&model.Submission{TopicID: near.ID, UserID: users[1].ID, SubmittedAt: now}).Error; err != nil {
 		t.Fatal(err)
 	}
 	// Inactive assignees remain in historical and operational snapshots.
@@ -85,10 +85,10 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 	seen := map[uuid.UUID]bool{}
 	for {
 		for _, value := range dashboard.Topics {
-			if seen[value.UUID] || value.UUID == other.UUID || value.UUID == closed.UUID {
+			if seen[value.ID] || value.ID == other.ID || value.ID == closed.ID {
 				t.Fatal("duplicate or out-of-scope topic")
 			}
-			seen[value.UUID] = true
+			seen[value.ID] = true
 		}
 		if dashboard.NextCursor == nil {
 			break
@@ -116,7 +116,7 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range []auth.Profile{{}, {User: users[1]}, {User: model.User{UUIDModel: users[1].UUIDModel, IsAdmin: true}}} {
+	for _, p := range []auth.Profile{{}, {User: users[1]}, {User: model.User{IDModel: users[1].IDModel, IsAdmin: true}}} {
 		if _, err := service.Dashboard(ctx, p, divisions[0].Code, DashboardFilter{}); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("unauthorized dashboard: %v", err)
 		}
@@ -127,7 +127,7 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 	if _, err := service.Dashboard(ctx, profile, divisions[1].Code, DashboardFilter{}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cross division: %v", err)
 	}
-	if _, err := service.AuditLogs(ctx, profile, divisions[1].Code, AuditFilter{TopicUUID: &other.UUID}); !errors.Is(err, ErrForbidden) {
+	if _, err := service.AuditLogs(ctx, profile, divisions[1].Code, AuditFilter{TopicID: &other.ID}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cross division history: %v", err)
 	}
 	for _, bad := range []DashboardFilter{{NearDueDays: 31}, {Status: "bad"}, {PageFilter: PageFilter{Limit: 101}}} {
@@ -146,7 +146,7 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 		t.Fatalf("scoped report: %+v", report)
 	}
 	for _, point := range report.Trend {
-		if len(point.Divisions) != 1 || point.Divisions[0].Division.UUID != divisions[0].UUID {
+		if len(point.Divisions) != 1 || point.Divisions[0].Division.ID != divisions[0].ID {
 			t.Fatal("trend scope leak")
 		}
 	}
@@ -181,26 +181,26 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 	}
 
 	// Legacy events are visible only while their topic can establish ownership.
-	if err := audit.Record(db.WithContext(ctx), "topic.updated", "topic", near.UUID, nil); err != nil {
+	if err := audit.Record(db.WithContext(ctx), "topic.updated", "topic", near.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := audit.Record(db.WithContext(ctx), "user.updated", "user", users[1].UUID, map[string]any{"division_uuid": divisions[0].UUID}); err != nil {
+	if err := audit.Record(db.WithContext(ctx), "user.updated", "user", users[1].ID, map[string]any{"division_uuid": divisions[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := audit.Record(db.WithContext(ctx), "topic.deleted", "topic", uuid.New(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := topics.SetOpen(ctx, overdue.UUID, false); err != nil {
+	if _, err := topics.SetOpen(ctx, overdue.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := topics.SetOpen(ctx, overdue.UUID, true); err != nil {
+	if _, err := topics.SetOpen(ctx, overdue.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	title := "Updated confidential title"
-	if _, err := topics.Update(ctx, overdue.UUID, topic.UpdateInput{Title: &title}); err != nil {
+	if _, err := topics.Update(ctx, overdue.ID, topic.UpdateInput{Title: &title}); err != nil {
 		t.Fatal(err)
 	}
-	if err := topics.Delete(ctx, overdue.UUID); err != nil {
+	if err := topics.Delete(ctx, overdue.ID); err != nil {
 		t.Fatal(err)
 	}
 	page, err := service.AuditLogs(ctx, profile, divisions[0].Code, AuditFilter{PageFilter: PageFilter{Limit: 2}})
@@ -211,14 +211,14 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 	actions := map[string]bool{}
 	for {
 		for _, event := range page.Items {
-			if historySeen[event.UUID] || event.Resource != "topic" || event.TargetUUID == nil || *event.TargetUUID == other.UUID {
+			if historySeen[event.ID] || event.Resource != "topic" || event.TargetID == nil || *event.TargetID == other.ID {
 				t.Fatalf("history scope: %+v", event)
 			}
-			if event.ActorUUID == nil || *event.ActorUUID != users[0].UUID || strings.Contains(string(event.Metadata), "confidential") {
+			if event.ActorID == nil || *event.ActorID != users[0].ID || strings.Contains(string(event.Metadata), "confidential") {
 				t.Fatal("audit privacy or actor failure")
 			}
-			historySeen[event.UUID] = true
-			if *event.TargetUUID == overdue.UUID {
+			historySeen[event.ID] = true
+			if *event.TargetID == overdue.ID {
 				actions[event.Action] = true
 			}
 		}
@@ -235,20 +235,20 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 			t.Fatalf("deleted topic lost %s", action)
 		}
 	}
-	filtered, err := service.AuditLogs(ctx, profile, divisions[0].Code, AuditFilter{TopicUUID: &overdue.UUID, Action: "topic.deleted"})
+	filtered, err := service.AuditLogs(ctx, profile, divisions[0].Code, AuditFilter{TopicID: &overdue.ID, Action: "topic.deleted"})
 	if err != nil || len(filtered.Items) != 1 {
 		t.Fatalf("history filter: %+v, %v", filtered, err)
 	}
-	filtered, err = service.AuditLogs(ctx, profile, divisions[0].Code, AuditFilter{TopicUUID: &other.UUID})
+	filtered, err = service.AuditLogs(ctx, profile, divisions[0].Code, AuditFilter{TopicID: &other.ID})
 	if err != nil || len(filtered.Items) != 0 {
 		t.Fatal("cross-division topic filter bypass")
 	}
 
 	homepage, err := home.NewService(db).Get(ctx, profile)
-	if err != nil || homepage.Overview == nil || homepage.Overview.Scope != "division" || len(homepage.Overview.Divisions) != 1 || homepage.Overview.Divisions[0].Division.UUID != divisions[0].UUID {
+	if err != nil || homepage.Overview == nil || homepage.Overview.Scope != "division" || len(homepage.Overview.Divisions) != 1 || homepage.Overview.Divisions[0].Division.ID != divisions[0].ID {
 		t.Fatalf("head homepage scope: %+v, %v", homepage.Overview, err)
 	}
-	execProfile := auth.Profile{User: model.User{UUIDModel: users[0].UUIDModel, IsExec: true}}
+	execProfile := auth.Profile{User: model.User{IDModel: users[0].IDModel, IsExec: true}}
 	homepage, err = home.NewService(db).Get(ctx, execProfile)
 	if err != nil || homepage.Overview == nil || homepage.Overview.Scope != "school" || len(homepage.Overview.Divisions) != len(divisions) {
 		t.Fatal("executive homepage lost school scope")

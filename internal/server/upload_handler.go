@@ -28,9 +28,9 @@ type uploadHandler struct {
 }
 
 type uploadResponse struct {
-	UUID         uuid.UUID `json:"uuid"`
-	TopicUUID    uuid.UUID `json:"topic_uuid"`
-	FieldUUID    uuid.UUID `json:"field_uuid"`
+	ID           uuid.UUID `json:"file_id"`
+	TopicID      uuid.UUID `json:"topic_id"`
+	FieldID      uuid.UUID `json:"field_id"`
 	OriginalName string    `json:"original_name"`
 	MimeType     string    `json:"mime_type"`
 	SizeBytes    int64     `json:"size_bytes"`
@@ -48,11 +48,11 @@ func (h uploadHandler) create(c fiber.Ctx) error {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
 
-	topicUUID, err := parseUploadUUID(c.FormValue("topic_uuid"), "topic_uuid")
+	topicID, err := parseUploadID(c.FormValue("topic_id"), "topic_id")
 	if err != nil {
 		return err
 	}
-	fieldUUID, err := parseUploadUUID(c.FormValue("field_uuid"), "field_uuid")
+	fieldID, err := parseUploadID(c.FormValue("field_id"), "field_id")
 	if err != nil {
 		return err
 	}
@@ -70,13 +70,13 @@ func (h uploadHandler) create(c fiber.Ctx) error {
 	defer file.Close()
 
 	created, err := h.service.Upload(c.Context(), upload.UploadInput{
-		TopicUUID:      topicUUID,
-		FieldUUID:      fieldUUID,
-		UploadedByUUID: profile.User.UUID,
-		OriginalName:   fileHeader.Filename,
-		MimeType:       multipartMimeType(fileHeader),
-		SizeHint:       fileHeader.Size,
-		Content:        file,
+		TopicID:      topicID,
+		FieldID:      fieldID,
+		UploadedByID: profile.User.ID,
+		OriginalName: fileHeader.Filename,
+		MimeType:     multipartMimeType(fileHeader),
+		SizeHint:     fileHeader.Size,
+		Content:      file,
 	})
 	if err != nil {
 		return mapUploadError(err)
@@ -92,11 +92,11 @@ func (h uploadHandler) delete(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	fileUUID, err := parseUploadUUID(c.Params("uuid"), "upload_uuid")
+	fileID, err := parseUploadID(c.Params("file_id"), "file_id")
 	if err != nil {
 		return err
 	}
-	if err := h.service.Delete(c.Context(), fileUUID, profile.User.UUID); err != nil {
+	if err := h.service.Delete(c.Context(), fileID, profile.User.ID); err != nil {
 		return mapUploadError(err)
 	}
 	return ResponseSuccess(c, nil)
@@ -112,7 +112,7 @@ func (h uploadHandler) download(c fiber.Ctx) error {
 	if !ok {
 		return apperror.New(fiber.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
 	}
-	fileUUID, err := parseUploadUUID(c.Params("uuid"), "file_uuid")
+	fileID, err := parseUploadID(c.Params("file_id"), "file_id")
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func (h uploadHandler) download(c fiber.Ctx) error {
 		return err
 	}
 
-	opened, err := h.service.Open(c.Context(), fileUUID, profile)
+	opened, err := h.service.Open(c.Context(), fileID, profile)
 	if err != nil {
 		return mapFileDownloadError(err)
 	}
@@ -194,7 +194,7 @@ func mapFileDownloadError(err error) error {
 	}
 }
 
-func parseUploadUUID(value, field string) (uuid.UUID, error) {
+func parseUploadID(value, field string) (uuid.UUID, error) {
 	parsed, err := uuid.Parse(strings.TrimSpace(value))
 	if err != nil || parsed == uuid.Nil {
 		return uuid.Nil, apperror.WrapWithDetails(
@@ -246,9 +246,9 @@ func mapUploadError(err error) error {
 
 func newUploadResponse(file model.File) uploadResponse {
 	return uploadResponse{
-		UUID:         file.UUID,
-		TopicUUID:    file.TopicUUID,
-		FieldUUID:    file.FieldUUID,
+		ID:           file.ID,
+		TopicID:      file.TopicID,
+		FieldID:      file.FieldID,
 		OriginalName: file.OriginalName,
 		MimeType:     file.MimeType,
 		SizeBytes:    file.SizeBytes,

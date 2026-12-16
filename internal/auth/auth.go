@@ -96,7 +96,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	expiresAt := now.Add(s.sessionTTL)
 	session := model.Session{
 		TokenHash:  tokenHash,
-		UserUUID:   user.UUID,
+		UserID:     user.ID,
 		ExpiresAt:  expiresAt,
 		LastSeenAt: now,
 		IP:         truncate(input.IP, 45),
@@ -105,7 +105,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current model.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", user.UUID).Take(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", user.ID).Take(&current).Error; err != nil {
 			return err
 		}
 		if current.DeactivatedAt != nil || current.PasswordHash != user.PasswordHash {
@@ -169,7 +169,7 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (Profile, error
 
 	var headDivisions []model.Division
 	if err := s.db.WithContext(ctx).
-		Where("head_user_uuid = ?", session.UserUUID).
+		Where("head_user_uuid = ?", session.UserID).
 		Order("sort_order").
 		Find(&headDivisions).Error; err != nil {
 		return Profile{}, fmt.Errorf("find headed divisions: %w", err)

@@ -36,12 +36,12 @@ func TestAdminInsightsAuthorizationAndFilters(t *testing.T) {
 			if token == "" {
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}
-			return auth.Profile{User: model.User{UUIDModel: model.UUIDModel{UUID: actorID}, IsAdmin: token == "admin-session", IsExec: token == "exec-session"}}, nil
+			return auth.Profile{User: model.User{IDModel: model.IDModel{ID: actorID}, IsAdmin: token == "admin-session", IsExec: token == "exec-session"}}, nil
 		}}, AuthConfig: testAuthConfig(),
 		AdminInsights: fakeAdminInsights{
 			overview: func(context.Context) (admin.Overview, error) { return admin.Overview{}, nil },
 			logs: func(_ context.Context, filter admin.AuditFilter) (admin.AuditPage, error) {
-				if filter.Limit != 3 || filter.Action != "user.updated" || filter.ActorUUID == nil || *filter.ActorUUID != actorID || filter.TargetUUID == nil || *filter.TargetUUID != targetID || filter.Before == nil || *filter.Before != cursor {
+				if filter.Limit != 3 || filter.Action != "user.updated" || filter.ActorID == nil || *filter.ActorID != actorID || filter.TargetID == nil || *filter.TargetID != targetID || filter.Before == nil || *filter.Before != cursor {
 					t.Fatalf("unexpected filters: %+v", filter)
 				}
 				return admin.AuditPage{Items: []model.AuditLog{}}, nil
@@ -68,7 +68,7 @@ func TestAdminInsightsAuthorizationAndFilters(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/api/admin/overview", "/api/admin/audit-logs?limit=3&action=user.updated&actor_uuid=" + actorID.String() + "&target_uuid=" + targetID.String() + "&before=" + cursor.String()} {
+	for _, path := range []string{"/api/admin/overview", "/api/admin/audit-logs?limit=3&action=user.updated&actor_id=" + actorID.String() + "&target_id=" + targetID.String() + "&before=" + cursor.String()} {
 		res, err := app.Test(adminRequest(http.MethodGet, path, ""))
 		if err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func TestAdminInsightsAuthorizationAndFilters(t *testing.T) {
 			t.Fatalf("admin %s: %d", path, res.StatusCode)
 		}
 	}
-	for _, query := range []string{"limit=0", "limit=101", "limit=abc", "actor_uuid=bad", "target_uuid=bad", "before=00000000-0000-0000-0000-000000000000"} {
+	for _, query := range []string{"limit=0", "limit=101", "limit=abc", "actor_id=bad", "target_id=bad", "before=00000000-0000-0000-0000-000000000000"} {
 		res, err := app.Test(adminRequest(http.MethodGet, "/api/admin/audit-logs?"+query, ""))
 		if err != nil {
 			t.Fatal(err)
@@ -128,19 +128,19 @@ func TestAdminHTTPFlowWithPostgreSQL(t *testing.T) {
 		}
 		return payload
 	}
-	call(http.MethodPatch, "/api/admin/users/"+owner.UUID.String(), `{"is_admin":false}`, http.StatusConflict)
-	call(http.MethodPatch, "/api/admin/users/"+owner.UUID.String(), `{"is_active":false}`, http.StatusConflict)
-	body := call(http.MethodPost, "/api/admin/users", `{"username":"teacher","first_name":"Teacher","password":"initial-secret","actor_uuid":"00000000-0000-0000-0000-000000000001"}`, http.StatusOK)
+	call(http.MethodPatch, "/api/admin/users/"+owner.ID.String(), `{"is_admin":false}`, http.StatusConflict)
+	call(http.MethodPatch, "/api/admin/users/"+owner.ID.String(), `{"is_active":false}`, http.StatusConflict)
+	body := call(http.MethodPost, "/api/admin/users", `{"username":"teacher","first_name":"Teacher","password":"initial-secret","actor_id":"00000000-0000-0000-0000-000000000001"}`, http.StatusOK)
 	var created struct {
 		Data struct {
-			UUID uuid.UUID `json:"uuid"`
+			ID uuid.UUID `json:"user_id"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatal(err)
 	}
-	call(http.MethodPost, "/api/admin/users/"+created.Data.UUID.String()+"/password", `{"password":"replacement-secret"}`, http.StatusOK)
-	body = call(http.MethodGet, "/api/admin/audit-logs?actor_uuid="+owner.UUID.String(), "", http.StatusOK)
+	call(http.MethodPost, "/api/admin/users/"+created.Data.ID.String()+"/password", `{"password":"replacement-secret"}`, http.StatusOK)
+	body = call(http.MethodGet, "/api/admin/audit-logs?actor_id="+owner.ID.String(), "", http.StatusOK)
 	var logs struct {
 		Data admin.AuditPage `json:"data"`
 	}
@@ -151,7 +151,7 @@ func TestAdminHTTPFlowWithPostgreSQL(t *testing.T) {
 		t.Fatalf("HTTP audit events: %s", body)
 	}
 	for _, event := range logs.Data.Items {
-		if event.ActorUUID == nil || *event.ActorUUID != owner.UUID || event.ActorName != "Verified Admin" {
+		if event.ActorID == nil || *event.ActorID != owner.ID || event.ActorName != "Verified Admin" {
 			t.Fatal("actor not derived from authenticated session")
 		}
 	}

@@ -31,16 +31,16 @@ func (h teacherHandler) draft(c fiber.Ctx) error {
 		return apperror.New(503, "SERVICE_UNAVAILABLE", "Draft service unavailable")
 	}
 	profile, _ := authenticatedProfile(c)
-	id, err := parseTopicUUID(c)
+	id, err := parseTopicID(c)
 	if err != nil {
 		return err
 	}
 	var draft *submission.Draft
 	switch c.Method() {
 	case fiber.MethodGet:
-		draft, err = h.drafts.GetDraft(c.Context(), id, profile.User.UUID)
+		draft, err = h.drafts.GetDraft(c.Context(), id, profile.User.ID)
 	case fiber.MethodDelete:
-		err = h.drafts.DeleteDraft(c.Context(), id, profile.User.UUID)
+		err = h.drafts.DeleteDraft(c.Context(), id, profile.User.ID)
 	case fiber.MethodPut:
 		if len(c.Body()) > 1024*1024 {
 			return apperror.New(400, "INVALID_REQUEST", "Draft must not exceed 1 MiB")
@@ -52,7 +52,7 @@ func (h teacherHandler) draft(c fiber.Ctx) error {
 		if json.Unmarshal(c.Body(), &request) != nil || request.Revision == nil {
 			return apperror.New(400, "INVALID_REQUEST", "values and revision are required")
 		}
-		draft, err = h.drafts.SaveDraft(c.Context(), submission.DraftInput{UpsertInput: submission.UpsertInput{TopicUUID: id, UserUUID: profile.User.UUID, Values: request.Values}, Revision: *request.Revision})
+		draft, err = h.drafts.SaveDraft(c.Context(), submission.DraftInput{UpsertInput: submission.UpsertInput{TopicID: id, UserID: profile.User.ID, Values: request.Values}, Revision: *request.Revision})
 	}
 	if errors.Is(err, submission.ErrDraftConflict) {
 		return apperror.New(409, "DRAFT_CONFLICT", "Reload the latest draft before saving")
@@ -93,7 +93,7 @@ func (h teacherHandler) listNotifications(c fiber.Ctx) error {
 		}
 		filter.UnreadOnly = v
 	}
-	result, err := h.notifications.List(c.Context(), profile.User.UUID, filter)
+	result, err := h.notifications.List(c.Context(), profile.User.ID, filter)
 	if err != nil {
 		return apperror.Wrap(500, "INTERNAL_SERVER_ERROR", "Internal server error", err)
 	}
@@ -105,11 +105,11 @@ func (h teacherHandler) readNotification(c fiber.Ctx) error {
 		return apperror.New(503, "SERVICE_UNAVAILABLE", "Notification service unavailable")
 	}
 	profile, _ := authenticatedProfile(c)
-	id, err := uuid.Parse(c.Params("uuid"))
+	id, err := uuid.Parse(c.Params("notification_id"))
 	if err != nil || id == uuid.Nil {
 		return apperror.New(400, "INVALID_QUERY", "Invalid notification UUID")
 	}
-	err = h.notifications.Read(c.Context(), profile.User.UUID, id)
+	err = h.notifications.Read(c.Context(), profile.User.ID, id)
 	if errors.Is(err, notification.ErrNotFound) {
 		return apperror.New(404, "NOTIFICATION_NOT_FOUND", "Notification not found")
 	}
