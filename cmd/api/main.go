@@ -77,6 +77,7 @@ func main() {
 	app := server.New(server.Dependencies{
 		Auth:               authService,
 		AccountSelf:        authService,
+		Avatars:            upload.NewAvatarService(objectStore, authService),
 		Drafts:             submissionService,
 		Notifications:      notification.NewService(db),
 		AuthConfig:         cfg.Auth,

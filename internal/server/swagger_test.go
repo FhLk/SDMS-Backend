@@ -62,8 +62,8 @@ func TestSwaggerDocumentation(t *testing.T) {
 		if !strings.Contains(document, "openapi: 3.0.3") {
 			t.Fatalf("OpenAPI version is missing")
 		}
-		if got := strings.Count(document, "operationId:"); got != 53 {
-			t.Fatalf("operation count = %d, want 53", got)
+		if got := strings.Count(document, "operationId:"); got != 57 {
+			t.Fatalf("operation count = %d, want 57", got)
 		}
 	})
 }

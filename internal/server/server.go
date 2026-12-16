@@ -48,6 +48,10 @@ func New(dependencies ...Dependencies) *fiber.App {
 	api.Get("/me", auth.authenticate, auth.me)
 	self := selfHandler{service: deps.AccountSelf, auth: auth}
 	api.Patch("/me", auth.authenticate, self.update)
+	avatars := avatarHandler{service: deps.Avatars, cookieName: deps.AuthConfig.CookieName}
+	api.Put("/me/avatar", auth.authenticate, avatars.update)
+	api.Get("/me/avatar", auth.authenticate, avatars.get)
+	api.Delete("/me/avatar", auth.authenticate, avatars.update)
 	api.Post("/me/password", auth.authenticate, self.password)
 	teacher := teacherHandler{drafts: deps.Drafts, notifications: deps.Notifications}
 	api.Get("/me/notifications", auth.authenticate, teacher.listNotifications)
@@ -58,6 +62,7 @@ func New(dependencies ...Dependencies) *fiber.App {
 	users := adminUserHandler{service: deps.UserAdmin}
 	organization := adminOrganizationHandler{service: deps.OrganizationAdmin}
 	api.Get("/users", auth.authenticate, users.listDirectory)
+	api.Get("/users/:user_id/avatar", auth.authenticate, avatars.get)
 	api.Get("/years", auth.authenticate, organization.listPublicAcademicYears)
 	topics := topicHandler{service: deps.Topics}
 	api.Post("/topics", auth.authenticate, topics.create)

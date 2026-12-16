@@ -34,15 +34,6 @@ type searchTopicResponse struct {
 	IsSecret     bool             `json:"is_secret"`
 }
 
-type searchUserResponse struct {
-	ID        uuid.UUID `json:"user_id"`
-	Username  string    `json:"username"`
-	Prefix    string    `json:"prefix"`
-	FirstName string    `json:"first_name"`
-	LastName  string    `json:"last_name"`
-	FullName  string    `json:"full_name"`
-}
-
 type searchFileResponse struct {
 	ID           uuid.UUID `json:"file_id"`
 	FieldID      uuid.UUID `json:"field_id"`
@@ -54,14 +45,14 @@ type searchFileResponse struct {
 }
 
 type searchItemResponse struct {
-	SubmissionID uuid.UUID            `json:"submission_id"`
-	Topic        searchTopicResponse  `json:"topic"`
-	SubmittedBy  searchUserResponse   `json:"submitted_by"`
-	Values       json.RawMessage      `json:"values"`
-	Files        []searchFileResponse `json:"files"`
-	Status       string               `json:"status"`
-	SubmittedAt  time.Time            `json:"submitted_at"`
-	UpdatedAt    time.Time            `json:"updated_at"`
+	SubmissionID uuid.UUID              `json:"submission_id"`
+	Topic        searchTopicResponse    `json:"topic"`
+	SubmittedBy  submissionUserResponse `json:"submitted_by"`
+	Values       json.RawMessage        `json:"values"`
+	Files        []searchFileResponse   `json:"files"`
+	Status       string                 `json:"status"`
+	SubmittedAt  time.Time              `json:"submitted_at"`
+	UpdatedAt    time.Time              `json:"updated_at"`
 }
 
 type searchPaginationResponse struct {
@@ -222,14 +213,7 @@ func newSearchResponse(result searchdomain.Result) searchResponse {
 				IsOpen:       item.Topic.IsOpen,
 				IsSecret:     item.Topic.IsSecret,
 			},
-			SubmittedBy: searchUserResponse{
-				ID:        item.SubmittedBy.ID,
-				Username:  item.SubmittedBy.Username,
-				Prefix:    item.SubmittedBy.Prefix,
-				FirstName: item.SubmittedBy.FirstName,
-				LastName:  item.SubmittedBy.LastName,
-				FullName:  item.SubmittedBy.DisplayName(),
-			},
+			SubmittedBy: newSubmissionUserResponse(item.SubmittedBy),
 			Values:      item.Values,
 			Files:       files,
 			Status:      item.Status,

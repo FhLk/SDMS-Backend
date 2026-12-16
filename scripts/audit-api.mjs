@@ -21,7 +21,7 @@ for (const line of fs.readFileSync('internal/server/openapi.yaml', 'utf8').split
   if (m && route) operations.push({ method:m[1].toUpperCase(), path:route,
     re: new RegExp('^' + route.replaceAll('.', '\\.').replace(/\{[^}]+\}/g, '[^/]+') + '$') });
 }
-if (operations.length !== 53) throw new Error(`Unexpected route inventory: ${operations.length}`);
+if (operations.length !== 57) throw new Error(`Unexpected route inventory: ${operations.length}`);
 const results = [];
 const state = { run, createdYears: [], createdUsers: [], createdTopics: [], uploadedFiles: [] };
 const statePath = reportPath.replace(/\.json$/, '.state.json');
@@ -129,10 +129,24 @@ try {
     const assigned=role!=='admin';
     const myProfile=fixture.profiles[role];
     const profile=await c.request('GET','/api/me',{check:({json})=>assert(json.data.role===role,'Incorrect role returned')});
+    await c.request('GET',`/api/users/${unknown}/avatar`,{expected:[404],scenario:'unknown avatar'});
     for (const target of ['/api/health','/api/users','/api/years','/api/divisions','/api/home','/api/me/pending','/api/me/submissions','/api/search?q='+run,`/api/divisions/${aca.Code}/topics`]) await c.request('GET',target);
     await c.request('GET','/api/me/files.zip',{check:({bytes})=>assert(bytes.subarray(0,2).toString()==='PK','Invalid ZIP archive')});
     await c.request('PATCH','/api/me',{body:{first_name:myProfile.FirstName},scenario:'valid profile update'});
     await c.request('PATCH','/api/me',{body:{is_admin:true},expected:[400],scenario:'reject self role escalation'});
+    // Leave any existing fixture photo untouched.
+    if (profile.data?.avatar_url === null) {
+      const photo = new FormData();
+      const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+      photo.append('file', new Blob([pixel], {type:'image/png'}), 'avatar.png');
+      const saved = await c.request('PUT','/api/me/avatar',{body:photo,check:({json})=>assert(json.data.avatar_url?.startsWith('/api/me/avatar?'), 'Missing avatar URL')});
+      if (saved.status === 200) {
+        await c.request('GET','/api/me/avatar',{check:({headers})=>assert(headers.get('content-type')==='image/png','Expected PNG avatar')});
+        await c.request('GET',`/api/users/${saved.data.user_id}/avatar`,{check:({headers})=>assert(headers.get('content-type')==='image/png','Expected directory avatar')});
+        await c.request('DELETE','/api/me/avatar',{check:({json})=>assert(json.data.avatar_url===null,'Avatar not cleared')});
+        await c.request('GET','/api/me/avatar',{expected:[404],scenario:'removed avatar'});
+      }
+    }
     for (const suffix of ['stats','dashboard','audit-logs','reports','reports/export?format=xlsx','reports/export?format=pdf']) {
       await c.request('GET',`/api/divisions/${aca.Code}/`+suffix,{expected:[reporter?200:403],scenario:'division role scope',check:({bytes})=>{
         if(suffix.endsWith('format=pdf'))assert(bytes.subarray(0,4).toString()==='%PDF','Invalid PDF export');

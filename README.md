@@ -4,7 +4,7 @@ Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับร
 
 > **ฐานข้อมูลสำหรับพัฒนา:** ใช้ PostgreSQL 17 บนเครื่องผ่าน Docker Compose และเก็บตารางใน schema `sdms` ส่วนไฟล์เก็บในโฟลเดอร์ `uploads`
 
-เอกสาร API ฉบับเต็ม (53 operations): [api.md](api.md) · [Swagger UI](http://localhost:8081/api/docs) · [OpenAPI YAML](http://localhost:8081/api/openapi.yaml) · [ไฟล์ OpenAPI ใน repository](internal/server/openapi.yaml)
+เอกสาร API ฉบับเต็ม (57 operations) ดูได้ที่ [api.md](api.md) · [Swagger UI](http://localhost:8081/api/docs) · [OpenAPI YAML](http://localhost:8081/api/openapi.yaml) · [ไฟล์ OpenAPI ใน repository](internal/server/openapi.yaml)
 
 เอกสารครอบคลุมรายงานของผู้บริหาร เครื่องมือหัวหน้าฝ่าย โปรไฟล์ รหัสผ่าน ร่าง และแจ้งเตือนของครู OpenAPI ถูก embed ในไบนารี จึงต้อง build และเริ่ม API ใหม่หลังแก้ไฟล์ YAML
 
@@ -240,6 +240,8 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 - เก็บร่างส่วนตัวด้วย `GET/PUT/DELETE /api/topics/{topic_id}/my-draft` ร่างยังไม่เพิ่มยอดส่งงาน รองรับไฟล์และการตรวจ revision ป้องกันหลายแท็บเขียนทับกัน
 - อ่านการแจ้งเตือนในระบบด้วย `GET /api/me/notifications` และทำเครื่องหมายอ่านแล้วด้วย `POST /api/me/notifications/{notification_id}/read` แจ้งงานที่ได้รับมอบหมาย ใกล้ครบกำหนด เกินกำหนด และการเปลี่ยนกำหนดส่ง
 - แก้คำนำหน้า ชื่อ และนามสกุลตนเองด้วย `PATCH /api/me`; เปลี่ยนรหัสผ่านด้วย `POST /api/me/password` โดยยืนยันรหัสเดิม แล้วออกจากระบบทุกอุปกรณ์
+- อัปโหลดหรือเปลี่ยนรูปโปรไฟล์ด้วย `PUT /api/me/avatar` (multipart ช่อง `file`) อ่านผ่าน `avatar_url` จาก `GET /api/me` และลบด้วย `DELETE /api/me/avatar` รูปใช้พื้นที่เก็บไฟล์ local หรือ R2 ตาม config เดิม ก่อนเริ่ม API รุ่นนี้ให้รัน `go run ./cmd/migrate` เพื่อเพิ่ม `accounts.avatar_key`
+- รายชื่อผู้ใช้ ตารางคำตอบ และผลค้นหาส่ง `avatar_url` สำหรับเปิดรูปผ่าน `GET /api/users/{user_id}/avatar` ผู้ใช้ต้องล็อกอินและเฉพาะแอดมินเท่านั้นที่ดูรูปบัญชีที่ปิดใช้งานได้
 - ประวัติงาน `GET /api/me/submissions` และ ZIP `GET /api/me/files.zip` กรอง `year`, `semester`, `division` ได้
 
 แจ้งเตือนงานใหม่และการเตือนกำหนดส่งจะสร้าง/ปรับเมื่ออ่าน inbox จึงใช้ได้โดยไม่ตั้ง scheduler; frontend เรียก inbox เมื่อเปิดแอปหรือ polling ตามต้องการ การเปลี่ยนกำหนดส่งบันทึกพร้อม transaction ที่แก้หัวข้อ ดู request/response ใน [api.md](api.md#14-เครื่องมือส่วนตัวสำหรับคุณครู)

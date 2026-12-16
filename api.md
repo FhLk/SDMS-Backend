@@ -1,6 +1,6 @@
 # SDMS REST API
 
-เอกสารนี้เป็นสัญญา API ฉบับรวมของ SDMS ครอบคลุม API หลัก 53 operations รวมความสามารถแอดมิน ผู้บริหาร หัวหน้าฝ่าย และเครื่องมือส่วนตัวของครู พร้อม request/response และขอบเขตสิทธิ์ตามโค้ดปัจจุบัน
+เอกสารนี้เป็นสัญญา API ฉบับรวมของ SDMS ครอบคลุม API หลัก 57 operations รวมความสามารถแอดมิน ผู้บริหาร หัวหน้าฝ่าย และเครื่องมือส่วนตัวของครู พร้อม request/response และขอบเขตสิทธิ์ตามโค้ดปัจจุบัน
 
 อัปเดตล่าสุด: 11 ธันวาคม 2569 — ตรวจเทียบกับ routes, request/response structs และ response helpers ใน `internal/server`
 
@@ -152,6 +152,10 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 | `POST` | `/auth/logout` | สาธารณะ | ยกเลิก session และ cookie |
 | `GET` | `/me` | ผู้ใช้ | profile ของผู้ใช้ปัจจุบัน |
 | `PATCH` | `/me` | ผู้ใช้ | แก้คำนำหน้า ชื่อ และนามสกุลของตน |
+| `PUT` | `/me/avatar` | ผู้ใช้ | เพิ่มหรือเปลี่ยนรูปโปรไฟล์ของตน |
+| `GET` | `/me/avatar` | ผู้ใช้ | ดูรูปโปรไฟล์ของตน |
+| `GET` | `/users/{user_id}/avatar` | ผู้ใช้ | ดูรูปบุคลากรตามสิทธิ์ |
+| `DELETE` | `/me/avatar` | ผู้ใช้ | ลบรูปโปรไฟล์ของตน |
 | `POST` | `/me/password` | ผู้ใช้ | เปลี่ยนรหัสผ่านพร้อมยกเลิกทุก session |
 | `GET` | `/me/notifications` | ผู้ใช้ | การแจ้งเตือนในระบบของตน |
 | `POST` | `/me/notifications/{notification_id}/read` | ผู้ใช้ | ทำเครื่องหมายการแจ้งเตือนของตนว่าอ่านแล้ว |
@@ -220,7 +224,7 @@ endpoint ดาวน์โหลดไฟล์, ZIP, CSV/XLSX template แล�
 
 ### เอกสาร API
 
-สอง route นี้แยกจาก API หลัก 53 operations และไม่ต้อง login:
+สอง route นี้แยกจาก API หลัก 57 operations และไม่ต้อง login
 
 | Method | Path | Content-Type | ผลลัพธ์ |
 | --- | --- | --- | --- |
@@ -404,6 +408,7 @@ Response `200 OK`:
     "first_name": "สมหญิง",
     "last_name": "ใจดี",
     "full_name": "นางสมหญิง ใจดี",
+    "avatar_url": null,
     "role": "division_head",
     "is_exec": false,
     "is_admin": false,
@@ -443,6 +448,18 @@ Response `200 OK`:
 
 ## 2. Directory ฝ่าย และปีการศึกษา
 
+### `GET /users/{user_id}/avatar`
+
+ใช้ค่า `avatar_url` ที่ได้จาก API เป็น `src` ของรูปบน origin ของ API พร้อม session cookie ลิงก์ระบุเจ้าของรูปด้วย `user_id` และค่า `v` จะเปลี่ยนเมื่อเปลี่ยนรูป ถ้าไม่มีรูปหรือไม่มีสิทธิ์ดูรูป ค่า `avatar_url` เป็น `null`
+
+| Endpoint | ตำแหน่งใน response |
+|---|---|
+| `GET /users` และ `GET /admin/users` | `data[].avatar_url` |
+| `GET /topics/{topic_id}` | `data.rows[].user.avatar_url` |
+| `GET /search` | `data.items[].submitted_by.avatar_url` |
+
+เมื่อเปิดลิงก์สำเร็จจะได้ไฟล์ PNG แบบ inline หากไม่มี session จะได้ `401` หากไม่พบผู้ใช้หรือรูปจะได้ `404` เฉพาะแอดมินดูรูปของบัญชีที่ปิดใช้งานได้ ผู้ใช้อื่นจะได้ `404` การเปลี่ยนและลบรูปยังทำได้เฉพาะเจ้าของผ่าน `/me/avatar`
+
 ### `GET /users`
 
 คืนเฉพาะผู้ใช้ที่เปิดใช้งาน เหมาะสำหรับตัวเลือกผู้ต้องส่งและตัวกรอง `by` โดยไม่เปิดเผย username, บทบาท หรือสถานะแอดมิน
@@ -459,6 +476,7 @@ Response `200 OK`:
       "first_name": "สมหญิง",
       "last_name": "ใจดี",
       "full_name": "นางสมหญิง ใจดี",
+      "avatar_url": "/api/users/0199d6d0-bec9-7aa0-b2d8-96dc6fb30007/avatar?v=4ef0c30beba82ce1",
       "divisions": [
         {
           "division_id": "0199d6d0-bec9-7aa0-b2d8-96dc6fb30001",
@@ -849,7 +867,8 @@ Response `200 OK`:
           "prefix": "นาง",
           "first_name": "สมหญิง",
           "last_name": "ใจดี",
-          "full_name": "นางสมหญิง ใจดี"
+          "full_name": "นางสมหญิง ใจดี",
+          "avatar_url": "/api/users/0199d6d0-bec9-7aa0-b2d8-96dc6fb30007/avatar?v=4ef0c30beba82ce1"
         },
         "submission_id": null,
         "values": {
@@ -1140,7 +1159,8 @@ Response `200 OK`:
           "prefix": "นาง",
           "first_name": "สมหญิง",
           "last_name": "ใจดี",
-          "full_name": "นางสมหญิง ใจดี"
+          "full_name": "นางสมหญิง ใจดี",
+          "avatar_url": "/api/users/0199d6d0-bec9-7aa0-b2d8-96dc6fb30007/avatar?v=4ef0c30beba82ce1"
         },
         "values": {},
         "files": [],
@@ -1181,6 +1201,7 @@ Response `200 OK`: `data` เป็น array ของผู้ใช้:
       "first_name": "สมหญิง",
       "last_name": "ใจดี",
       "full_name": "นางสมหญิง ใจดี",
+      "avatar_url": "/api/users/0199d6d0-bec9-7aa0-b2d8-96dc6fb30007/avatar?v=4ef0c30beba82ce1",
       "is_exec": false,
       "is_admin": false,
       "is_active": true,
@@ -1227,6 +1248,7 @@ Response `200 OK`: `data` เป็น admin user object
     "first_name": "สมหญิง",
     "last_name": "ใจดี",
     "full_name": "นางสมหญิง ใจดี",
+    "avatar_url": null,
     "is_exec": false,
     "is_admin": false,
     "is_active": true,
@@ -1492,7 +1514,7 @@ Response `200 OK` ใช้ success envelope โดย `data` เป็น acade
 | `user.created` | เพิ่มบัญชี รวมคำสั่งสร้างแอดมิน |
 | `user.updated` | แก้ข้อมูล สิทธิ์ หรือสถานะบัญชี พร้อมสิทธิ์ก่อนแก้ |
 | `user.password_reset` | ตั้งรหัสผ่านใหม่ โดยไม่บันทึกรหัสผ่านหรือ hash |
-| `user.profile_updated` | ผู้ใช้แก้ชื่อของตน เก็บเฉพาะชื่อ fields ที่แก้ |
+| `user.profile_updated` | ผู้ใช้แก้ชื่อหรือรูปโปรไฟล์ของตน เก็บเฉพาะชื่อ fields ที่แก้ เช่น `avatar` |
 | `user.password_changed` | ผู้ใช้ยืนยันรหัสเดิมแล้วเปลี่ยนรหัสผ่านเอง พร้อมยกเลิกทุก session |
 | `users.imported` | นำเข้าบุคลากรสำเร็จ พร้อมจำนวนและ `user_ids` ของบัญชีที่สร้าง |
 | `division.head_changed` | เปลี่ยนหัวหน้าฝ่าย พร้อม UUID คนเดิมและคนใหม่ |
@@ -1647,6 +1669,22 @@ event มีผู้กระทำและเวลา; `topic.updated` ร�
 ส่งอย่างน้อยหนึ่ง field; จำกัดคำนำหน้า 30 ตัวอักษร ชื่อ/นามสกุล 120 ตัวอักษร ตัดช่องว่างหัวท้าย ชื่อห้ามว่าง ส่วนคำนำหน้าและนามสกุลล้างด้วย `""` ได้ Property อื่น เช่น `is_admin`, `is_exec`, `username`, `user_id` ถูกปฏิเสธด้วย `400` ขนาด body ไม่เกิน 4096 bytes
 
 ตอบ `200` โดย `data` เป็น profile รูปแบบเดียวกับ `GET /me` บันทึก audit เฉพาะชื่อ fields ที่เปลี่ยน ไม่เก็บค่าชื่อใหม่
+
+### รูปโปรไฟล์ `/me/avatar`
+
+ใช้ session cookie ของเจ้าของบัญชีทุกครั้ง หากยังไม่มีรูป `GET /me` จะส่ง `data.avatar_url` เป็น `null` ให้หน้าเว็บแสดงรูปเริ่มต้น
+
+- `PUT /me/avatar` รับ `multipart/form-data` ช่อง `file` เพียงไฟล์เดียว รองรับ JPEG, PNG และ WebP ขนาดไม่เกิน 5 MiB และไม่เกิน 4096 พิกเซลต่อด้าน ระบบตรวจข้อมูลภาพจริง แปลงเป็น PNG และย่อให้ด้านยาวไม่เกิน 512 พิกเซลโดยรักษาสัดส่วน
+- `GET /me/avatar` ส่งไฟล์ `image/png` แบบ inline พร้อม `Cache-Control: private, no-store` ถ้ายังไม่มีรูปจะตอบ `404`
+- `DELETE /me/avatar` ลบรูปของตนโดยไม่ต้องส่ง body
+
+ทั้ง `PUT` และ `DELETE` ตอบ `200` พร้อม profile แบบเดียวกับ `GET /me` ใช้ `data.avatar_url` เช่น `/api/me/avatar?v=4ef0c30beba82ce1` เป็น `src` ของรูปบน origin ของ API ได้เลย ค่า `v` เปลี่ยนเมื่อเปลี่ยนรูป ผู้ใช้ที่เปิด URL จะเห็นเฉพาะรูปของบัญชีที่ล็อกอินอยู่ หลังลบรูปค่า URL จะเป็น `null`
+
+หากไฟล์เสีย ชนิดไม่รองรับ มิติภาพเกินกำหนด หรือส่งช่องอื่นมาด้วย ระบบตอบ `400` หากขนาดไฟล์เกินกำหนดจะตอบ `413` และหากไม่มี session จะตอบ `401`
+
+```bash
+curl -b cookies.txt -X PUT -F "file=@avatar.jpg" http://localhost:8081/api/me/avatar
+```
 
 ### `POST /me/password`
 

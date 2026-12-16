@@ -65,6 +65,7 @@ erDiagram
     uuid uuid PK
     varchar username UK
     text password_hash
+    text avatar_key
     varchar prefix
     varchar first_name
     varchar last_name
@@ -173,6 +174,7 @@ erDiagram
 | `uuid` | uuid | – | UUIDv7 | รหัสบุคลากร |
 | `username` | varchar(32) | – | – | ชื่อผู้ใช้สำหรับเข้าระบบ ตัวพิมพ์เล็ก a–z 0–9 และ . _ - ยาว 3–32 ตัว เช่น somchai.s |
 | `password_hash` | text | – | – | hash ของรหัสผ่าน (bcrypt) ห้ามส่งออกทาง API |
+| `avatar_key` | text | – | `''` | ตำแหน่งรูปโปรไฟล์ใน local หรือ R2 ค่าว่างเมื่อไม่มีรูป เก็บไว้ภายในระบบเท่านั้น |
 | `prefix` | varchar(30) | – | `''` | คำนำหน้า เช่น นาย นาง นางสาว |
 | `first_name` | varchar(120) | – | – | ชื่อ |
 | `last_name` | varchar(120) | – | `''` | นามสกุล; ว่างได้ในเชิงธุรกิจสำหรับบัญชีระบบ แต่เก็บเป็นข้อความว่างแทน NULL |

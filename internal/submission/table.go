@@ -38,6 +38,7 @@ type TopicTableRow struct {
 type topicTableDatabaseRow struct {
 	UserID       uuid.UUID `gorm:"column:user_uuid"`
 	Username     string
+	AvatarKey    string
 	Prefix       string
 	FirstName    string
 	LastName     string
@@ -123,13 +124,14 @@ func queryTopicTableRows(db *gorm.DB, topic model.Topic, profile auth.Profile, s
 		Select(`
 			accounts.uuid AS user_uuid,
 			accounts.username,
+			CASE WHEN accounts.deactivated_at IS NULL OR ? THEN accounts.avatar_key ELSE '' END AS avatar_key,
 			accounts.prefix,
 			accounts.first_name,
 			accounts.last_name,
 			submissions.uuid AS submission_uuid,
 			submissions.values,
 			submissions.submitted_at,
-			submissions.updated_at`).
+			submissions.updated_at`, profile.User.IsAdmin).
 		Joins("JOIN accounts ON accounts.uuid = topic_assignees.user_uuid").
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = topic_assignees.topic_uuid AND submissions.user_uuid = topic_assignees.user_uuid").
 		Where("topic_assignees.topic_uuid = ?", topic.ID)
@@ -167,6 +169,7 @@ func queryTopicTableRows(db *gorm.DB, topic model.Topic, profile auth.Profile, s
 			User: model.User{
 				IDModel:   model.IDModel{ID: row.UserID},
 				Username:  row.Username,
+				AvatarKey: row.AvatarKey,
 				Prefix:    row.Prefix,
 				FirstName: row.FirstName,
 				LastName:  row.LastName,

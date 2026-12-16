@@ -54,6 +54,7 @@ type User struct {
 	IDModel
 	Username     string `gorm:"size:32;not null;uniqueIndex;check:chk_accounts_username,username ~ '^[a-z0-9._-]{3,32}$'"`
 	PasswordHash string `gorm:"not null" json:"-"`
+	AvatarKey    string `gorm:"not null;default:''" json:"-"`
 	Prefix       string `gorm:"size:30;not null;default:''"`
 	FirstName    string `gorm:"size:120;not null"`
 	LastName     string `gorm:"size:120;not null;default:''"`

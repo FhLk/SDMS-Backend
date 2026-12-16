@@ -22,7 +22,7 @@ const failureOperations=[...new Set(oldFailures.map(r=>r.operation))].sort();
 const productionSummary=Object.fromEntries([...roles,'anonymous'].map(role=>[role,statistics(production,role)]));
 const localSummary=Object.fromEntries([...roles,'anonymous'].map(role=>[role,statistics(local.results,role)]));
 for(const [name,summary]of Object.entries({production:productionSummary,local:localSummary}))for(const [role,s]of Object.entries(summary)){
-  if(s.failed||s.operations!==53)throw new Error(`Incomplete ${name} ${role}: ${JSON.stringify(s)}`);
+  if(s.failed||s.operations!==before.inventory.length)throw new Error(`Incomplete ${name} ${role}: ${JSON.stringify(s)}`);
 }
 const artifact={date:'2026-12-10',run:before.run,productionURL:before.baseURL,
   cause:'sdms_app lacked SELECT/INSERT/UPDATE/DELETE privileges on audit_logs, submission_drafts, draft_files and notifications',
@@ -38,7 +38,7 @@ fs.mkdirSync(path.dirname(markdownPath),{recursive:true});
 fs.writeFileSync(jsonPath,JSON.stringify(artifact,null,2));
 const lines=[
   '# ผลตรวจ API ทุกเส้นและทุกบทบาท — 10 ธันวาคม 2026','',
-  `ตรวจบน production ${before.baseURL} ด้วยบัญชี test.admin, test.executive, test.teacher และบัญชีหัวหน้าฝ่ายชั่วคราวที่สร้างเฉพาะรอบ ${before.run} รวม 53 operations ตาม OpenAPI ทั้งสี่บทบาท และกรณีไม่ล็อกอิน`,'',
+  `ตรวจบน production ${before.baseURL} ด้วยบัญชี test.admin, test.executive, test.teacher และบัญชีหัวหน้าฝ่ายชั่วคราวที่สร้างเฉพาะรอบ ${before.run} รวม ${before.inventory.length} operations ตาม OpenAPI ทั้งสี่บทบาท และกรณีไม่ล็อกอิน`,'',
   '## สาเหตุและการแก้ไข','',
   `ก่อนแก้พบข้อผิดพลาด ${oldFailures.length} กรณี ครอบคลุม ${failureOperations.length} operations ปัญหาร่วมคือ runtime database role \`sdms_app\` ไม่มีสิทธิ์บน \`audit_logs\`, \`submission_drafts\`, \`draft_files\`, \`notifications\` ขณะที่อ่าน/เขียนตารางเดิมและสร้าง session ได้ จึง login ได้ แต่หลาย workflow ตอบ 500`,'',
   'แก้สิทธิ์บน Supabase แล้วด้วยคำสั่งด้านล่าง โดยให้ CRUD เฉพาะ 12 ตารางของแอป และให้ SELECT/INSERT บน audit_logs ไม่มีสิทธิ์ UPDATE/DELETE ของ audit log และไม่ให้สิทธิ์กับ PUBLIC, anon, authenticated หรือตาราง legacy ที่ไม่ใช้ ไม่ต้อง deploy หรือ restart เพื่อให้ GRANT มีผล','',
@@ -49,7 +49,7 @@ const lines=[
 ];
 for(const role of [...roles,'anonymous']){
   const p=productionSummary[role],l=localSummary[role];
-  lines.push(`| ${labels[role]} | ${p.passed}/${p.requests} | ${p.operations}/53 | ${l.passed}/${l.requests} | ${l.operations}/53 |`);
+  lines.push(`| ${labels[role]} | ${p.passed}/${p.requests} | ${p.operations}/${before.inventory.length} | ${l.passed}/${l.requests} | ${l.operations}/${before.inventory.length} |`);
 }
 lines.push('',`Production ผ่าน ${production.length} กรณี และฐานข้อมูลแยกผ่าน ${local.results.length} กรณี ไม่มีกรณีล้มเหลวหลังแก้ การตอบ 400/401/403/404/409 นับว่าผ่านเมื่อเป็นผลที่คาดไว้ตาม validation, สิทธิ์ หรือสถานะของข้อมูล`,'',
   'ฐานข้อมูลแยกใช้ runtime role ที่ไม่ใช่ superuser และไม่ได้เป็นเจ้าของตาราง เพื่อยืนยันว่า workflow ทำงานได้ด้วยสิทธิ์ที่กำหนดจริง ไม่ได้ผ่านเพราะใช้ postgres เจ้าของตาราง','',
@@ -60,7 +60,7 @@ for(const op of failureOperations){
   const affected=[...new Set(oldFailures.filter(r=>r.operation===op).map(r=>labels[r.role]))].join(', ');
   lines.push(`| \`${op}\` | ${affected} | ผ่าน |`);
 }
-lines.push('', '## Matrix ครบ 53 operations บน production','',
+lines.push('', `## Matrix ครบ ${before.inventory.length} operations บน production`,'',
   'ช่องแสดง HTTP statuses จากทุกกรณีของ operation นั้น รวมกรณีที่จงใจทดสอบ rejection เช่น 401 หลัง logout/เปลี่ยนรหัสผ่าน และ 404 ของ UUID ที่ไม่มีอยู่ ดู scenario รายกรณีในไฟล์ JSON','',
   '| Operation | แอดมิน | ผู้บริหาร | ครู | หัวหน้าฝ่ายทดสอบ |','| --- | --- | --- | --- | --- |');
 for(const op of before.inventory){

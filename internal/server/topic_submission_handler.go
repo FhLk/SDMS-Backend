@@ -21,14 +21,23 @@ type topicSubmissionUserResponse struct {
 	FullName  string    `json:"full_name"`
 }
 
+type submissionUserResponse struct {
+	topicSubmissionUserResponse
+	AvatarURL *string `json:"avatar_url"`
+}
+
+func newSubmissionUserResponse(user model.User) submissionUserResponse {
+	return submissionUserResponse{newTopicSubmissionUserResponse(user), userAvatarURL(user)}
+}
+
 type topicSubmissionRowResponse struct {
-	User         topicSubmissionUserResponse `json:"user"`
-	SubmissionID *uuid.UUID                  `json:"submission_id"`
-	Values       json.RawMessage             `json:"values"`
-	Files        []submissionFileResponse    `json:"files"`
-	Status       string                      `json:"status"`
-	SubmittedAt  *time.Time                  `json:"submitted_at"`
-	UpdatedAt    *time.Time                  `json:"updated_at"`
+	User         submissionUserResponse   `json:"user"`
+	SubmissionID *uuid.UUID               `json:"submission_id"`
+	Values       json.RawMessage          `json:"values"`
+	Files        []submissionFileResponse `json:"files"`
+	Status       string                   `json:"status"`
+	SubmittedAt  *time.Time               `json:"submitted_at"`
+	UpdatedAt    *time.Time               `json:"updated_at"`
 }
 
 type topicSubmissionTableResponse struct {
@@ -103,7 +112,7 @@ func newTopicSubmissionTableResponse(table submission.TopicTable, includeAssigne
 			files = append(files, newSubmissionFileResponse(file))
 		}
 		rows = append(rows, topicSubmissionRowResponse{
-			User:         newTopicSubmissionUserResponse(row.User),
+			User:         newSubmissionUserResponse(row.User),
 			SubmissionID: row.SubmissionID,
 			Values:       json.RawMessage(row.Values),
 			Files:        files,

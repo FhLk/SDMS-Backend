@@ -2,10 +2,10 @@ openapi: 3.0.3
 info:
   title: SDMS API
   version: 2.0.0
-  x-last-updated: '2026-12-11'
+  x-last-updated: '2026-12-16'
   description: |
     API contract for the School Document Management System.
-    Documents 53 application operations; /api/docs and /api/openapi.yaml are public documentation routes outside this count.
+    Documents 57 application operations. /api/docs and /api/openapi.yaml are public documentation routes outside this count.
     Every JSON success response has `status`, optional `data`, and `message`.
     Every JSON error response has `status` and `message`.
     Sign in on this origin with POST /api/auth/login to receive the HttpOnly session cookie.
@@ -138,6 +138,60 @@ paths:
                   - type: object
                     properties:
                       data: {$ref: '#/components/schemas/CurrentUser'}
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/me/avatar:
+    put:
+      tags: [Personal Workspace]
+      summary: Upload or replace your avatar
+      description: Accepts one JPEG, PNG or WebP up to 5 MiB and 4096 pixels per side. Stores a PNG with the longest side at most 512 pixels, preserving the aspect ratio.
+      operationId: uploadMyAvatar
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '200':
+          $ref: '#/components/responses/AvatarProfile'
+        '400':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [Personal Workspace]
+      summary: Get your current avatar
+      operationId: getMyAvatar
+      parameters:
+        - name: v
+          in: query
+          description: Optional version from avatar_url. The session always determines which image to return.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Private inline image
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags: [Personal Workspace]
+      summary: Remove your avatar
+      operationId: deleteMyAvatar
+      responses:
+        '200':
+          $ref: '#/components/responses/AvatarProfile'
         default:
           $ref: '#/components/responses/Error'
 
@@ -299,6 +353,29 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/DirectoryUser'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/users/{user_id}/avatar:
+    get:
+      tags: [Directory]
+      summary: View a user's avatar
+      description: Requires a session. Only administrators can view inactive accounts' photos. Missing or inaccessible avatars return 404.
+      operationId: getUserAvatar
+      parameters:
+        - $ref: '#/components/parameters/UserID'
+        - name: v
+          in: query
+          description: Optional version from avatar_url. The latest image is returned.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Private inline image
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '404':
+          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
 
@@ -1394,6 +1471,17 @@ components:
       schema: {type: integer, format: int32}
 
   responses:
+    AvatarProfile:
+      description: Updated profile with the current avatar_url or null after deletion
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessResponse'
+              - type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/CurrentUser'}
     DraftResponse:
       description: Private working copy; null when none is saved
       content:
@@ -1679,7 +1767,7 @@ components:
             sort_order: {type: integer, format: int32}
     CurrentUser:
       type: object
-      required: [user_id, username, prefix, first_name, last_name, full_name, role, is_exec, is_admin, divisions, head_divisions]
+      required: [user_id, username, prefix, first_name, last_name, full_name, avatar_url, role, is_exec, is_admin, divisions, head_divisions]
       properties:
         user_id: {type: string, format: uuid}
         username: {type: string}
@@ -1687,6 +1775,12 @@ components:
         first_name: {type: string}
         last_name: {type: string}
         full_name: {type: string}
+        avatar_url:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Session-protected relative URL, null when no avatar is set.
+          example: /api/me/avatar?v=4ef0c30beba82ce1
         role: {type: string}
         is_exec: {type: boolean}
         is_admin: {type: boolean}
@@ -1697,10 +1791,17 @@ components:
         head_divisions:
           type: array
           items: {$ref: '#/components/schemas/Division'}
+    UserAvatarURL:
+      type: string
+      nullable: true
+      readOnly: true
+      description: Session-protected relative URL for this user, null when the avatar is absent or inaccessible.
+      example: /api/users/0199d6d0-bec9-7aa0-b2d8-96dc6fb30007/avatar?v=4ef0c30beba82ce1
     DirectoryUser:
       type: object
-      required: [user_id, prefix, first_name, last_name, full_name, divisions, is_topic_assignee_eligible]
+      required: [user_id, prefix, first_name, last_name, full_name, avatar_url, divisions, is_topic_assignee_eligible]
       properties:
+        avatar_url: {$ref: '#/components/schemas/UserAvatarURL'}
         user_id: {type: string, format: uuid}
         prefix: {type: string}
         first_name: {type: string}
@@ -1864,6 +1965,13 @@ components:
         first_name: {type: string}
         last_name: {type: string}
         full_name: {type: string}
+    SubmissionUserWithAvatar:
+      allOf:
+        - $ref: '#/components/schemas/SubmissionUser'
+        - type: object
+          required: [avatar_url]
+          properties:
+            avatar_url: {$ref: '#/components/schemas/UserAvatarURL'}
     SubmissionItem:
       type: object
       properties:
@@ -1915,7 +2023,7 @@ components:
     TopicSubmissionRow:
       type: object
       properties:
-        user: {$ref: '#/components/schemas/SubmissionUser'}
+        user: {$ref: '#/components/schemas/SubmissionUserWithAvatar'}
         submission_id: {type: string, format: uuid, nullable: true}
         values:
           type: object
@@ -2080,7 +2188,7 @@ components:
       properties:
         submission_id: {type: string, format: uuid}
         topic: {$ref: '#/components/schemas/SearchTopic'}
-        submitted_by: {$ref: '#/components/schemas/SubmissionUser'}
+        submitted_by: {$ref: '#/components/schemas/SubmissionUserWithAvatar'}
         values: {type: object, additionalProperties: true}
         files:
           type: array
@@ -2108,7 +2216,9 @@ components:
 
     AdminUser:
       type: object
+      required: [avatar_url]
       properties:
+        avatar_url: {$ref: '#/components/schemas/UserAvatarURL'}
         user_id: {type: string, format: uuid}
         username: {type: string}
         prefix: {type: string}

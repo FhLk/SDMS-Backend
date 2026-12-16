@@ -23,6 +23,7 @@ type authService interface {
 type Dependencies struct {
 	Auth               authService
 	AccountSelf        accountSelfService
+	Avatars            avatarService
 	Drafts             draftService
 	Notifications      notificationService
 	AuthConfig         config.AuthConfig
@@ -68,6 +69,7 @@ type meResponse struct {
 	FirstName     string             `json:"first_name"`
 	LastName      string             `json:"last_name"`
 	FullName      string             `json:"full_name"`
+	AvatarURL     *string            `json:"avatar_url"`
 	Role          string             `json:"role"`
 	IsExec        bool               `json:"is_exec"`
 	IsAdmin       bool               `json:"is_admin"`
@@ -178,6 +180,7 @@ func newMeResponse(profile auth.Profile) meResponse {
 		FirstName:     profile.User.FirstName,
 		LastName:      profile.User.LastName,
 		FullName:      profile.User.DisplayName(),
+		AvatarURL:     avatarURL("/api/me/avatar", profile.User.AvatarKey),
 		Role:          primaryRole(profile),
 		IsExec:        profile.User.IsExec,
 		IsAdmin:       profile.User.IsAdmin,

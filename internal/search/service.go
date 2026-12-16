@@ -124,6 +124,7 @@ type itemRow struct {
 	AcademicYear  int16
 	UserID        uuid.UUID `gorm:"column:user_uuid"`
 	Username      string
+	AvatarKey     string
 	Prefix        string
 	FirstName     string
 	LastName      string
@@ -196,9 +197,10 @@ func (s *Service) Search(ctx context.Context, input Input) (Result, error) {
 				academic_years.year AS academic_year,
 				accounts.uuid AS user_uuid,
 				accounts.username,
+				CASE WHEN accounts.deactivated_at IS NULL OR ? THEN accounts.avatar_key ELSE '' END AS avatar_key,
 				accounts.prefix,
 				accounts.first_name,
-				accounts.last_name`).
+				accounts.last_name`, normalized.Profile.User.IsAdmin).
 			Order("submissions.submitted_at DESC, submissions.uuid DESC").
 			Limit(normalized.PageSize).
 			Offset(offset).
@@ -532,6 +534,7 @@ func buildItems(rows []itemRow, fileRows []fileRow) []Item {
 			SubmittedBy: model.User{
 				IDModel:   model.IDModel{ID: row.UserID},
 				Username:  row.Username,
+				AvatarKey: row.AvatarKey,
 				Prefix:    row.Prefix,
 				FirstName: row.FirstName,
 				LastName:  row.LastName,

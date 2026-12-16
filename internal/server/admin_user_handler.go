@@ -62,6 +62,7 @@ type adminUserResponse struct {
 	FirstName     string             `json:"first_name"`
 	LastName      string             `json:"last_name"`
 	FullName      string             `json:"full_name"`
+	AvatarURL     *string            `json:"avatar_url"`
 	IsExec        bool               `json:"is_exec"`
 	IsAdmin       bool               `json:"is_admin"`
 	IsActive      bool               `json:"is_active"`
@@ -79,6 +80,7 @@ type directoryUserResponse struct {
 	FirstName               string             `json:"first_name"`
 	LastName                string             `json:"last_name"`
 	FullName                string             `json:"full_name"`
+	AvatarURL               *string            `json:"avatar_url"`
 	Divisions               []divisionResponse `json:"divisions"`
 	IsTopicAssigneeEligible bool               `json:"is_topic_assignee_eligible"`
 }
@@ -122,6 +124,7 @@ func (h adminUserHandler) listDirectory(c fiber.Ctx) error {
 			FirstName:               user.FirstName,
 			LastName:                user.LastName,
 			FullName:                user.DisplayName(),
+			AvatarURL:               userAvatarURL(user),
 			Divisions:               divisionResponses(user.Divisions),
 			IsTopicAssigneeEligible: !user.IsAdmin,
 		})
@@ -308,6 +311,7 @@ func newAdminUserResponse(user model.User) adminUserResponse {
 		FirstName:     user.FirstName,
 		LastName:      user.LastName,
 		FullName:      user.DisplayName(),
+		AvatarURL:     userAvatarURL(user),
 		IsExec:        user.IsExec,
 		IsAdmin:       user.IsAdmin,
 		IsActive:      user.DeactivatedAt == nil,

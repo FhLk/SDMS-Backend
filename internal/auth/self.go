@@ -10,6 +10,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -85,12 +86,43 @@ func (s *Service) UpdateProfile(ctx context.Context, token string, input UpdateP
 	if len(updates) == 0 {
 		return Profile{}, &ValidationError{Message: "at least one of prefix, first_name, or last_name is required"}
 	}
+	profile, _, err := s.updateProfile(ctx, token, updates, changed)
+	return profile, err
+}
+
+// AvatarKey follows the active directory scope, including inactive accounts
+// only for administrators. An empty key also covers unknown accounts.
+func (s *Service) AvatarKey(ctx context.Context, viewer Profile, userID uuid.UUID) (string, error) {
+	if viewer.User.ID == uuid.Nil {
+		return "", ErrUnauthenticated
+	}
+	if userID == viewer.User.ID {
+		return viewer.User.AvatarKey, nil
+	}
+	query := s.db.WithContext(ctx).Select("avatar_key").Where("uuid = ?", userID)
+	if !viewer.User.IsAdmin {
+		query = query.Where("deactivated_at IS NULL")
+	}
+	var user model.User
+	err := query.Limit(1).Find(&user).Error
+	return user.AvatarKey, err
+}
+
+// SwapAvatar accepts only a storage-generated key. Return the previous key
+// from the locked account so concurrent replacements clean up the right file.
+func (s *Service) SwapAvatar(ctx context.Context, token, key string) (Profile, string, error) {
+	return s.updateProfile(ctx, token, map[string]any{"avatar_key": key}, []string{"avatar"})
+}
+
+func (s *Service) updateProfile(ctx context.Context, token string, updates map[string]any, changed []string) (Profile, string, error) {
 	var result Profile
+	var previousKey string
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		user, err := lockSessionUser(tx, token, s.now())
 		if err != nil {
 			return err
 		}
+		previousKey = user.AvatarKey
 		tx = tx.WithContext(audit.WithActor(ctx, user.ID, user.DisplayName()))
 		if err := tx.Model(&model.User{}).Where("uuid = ?", user.ID).Updates(updates).Error; err != nil {
 			return err
@@ -103,7 +135,7 @@ func (s *Service) UpdateProfile(ctx context.Context, token string, input UpdateP
 		result, err = loader.CurrentUser(ctx, token)
 		return err
 	})
-	return result, err
+	return result, previousKey, err
 }
 
 // Changing a password revokes every session, including the current one.
