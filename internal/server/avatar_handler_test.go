@@ -74,7 +74,7 @@ func TestSharedAvatarResponsesWithPostgreSQL(t *testing.T) {
 			}
 		}},
 		AuthConfig:  testAuthConfig(),
-		Avatars:     upload.NewAvatarService(store, auth.New(db, time.Hour)),
+		Avatars:     upload.NewAvatarService(store, testAuthService(t, db)),
 		UserAdmin:   admin.NewUserService(db),
 		Search:      search.NewService(db),
 		Submissions: submission.NewService(db, store),
@@ -199,7 +199,7 @@ func TestAvatarRejectsInvalidUploads(t *testing.T) {
 
 func TestAvatarLifecycleWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	accounts := auth.New(db, time.Hour)
+	accounts := testAuthService(t, db)
 	dir := t.TempDir()
 	store, err := upload.NewLocalStore(dir)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type fakeAuthService struct {
@@ -80,6 +81,10 @@ func TestLoginSetsSecureHTTPOnlySessionCookie(t *testing.T) {
 	}
 	if got, want := cookie.MaxAge, int((2*time.Hour)/time.Second); got != want {
 		t.Fatalf("cookie MaxAge = %d, want %d", got, want)
+	}
+	body, err := io.ReadAll(res.Body)
+	if err != nil || strings.Contains(string(body), cookie.Value) {
+		t.Fatalf("expected a login response without the cookie token, read error = %v", err)
 	}
 }
 
@@ -238,6 +243,15 @@ func TestMeReturnsOverlappingRoleFlagsAlongsidePrimaryRole(t *testing.T) {
 	if body["is_exec"] != true || body["is_admin"] != true {
 		t.Fatalf("JSON role flags = %s", encoded)
 	}
+}
+
+func testAuthService(t *testing.T, db *gorm.DB) *auth.Service {
+	t.Helper()
+	service, err := auth.New(db, testAuthConfig().SessionTTL, strings.Repeat("k", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
 }
 
 func testAuthConfig() config.AuthConfig {

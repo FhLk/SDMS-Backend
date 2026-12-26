@@ -20,7 +20,10 @@ func TestSelfAccountTransactionsWithPostgreSQL(t *testing.T) {
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	s := New(db, time.Hour)
+	s, err := New(db, time.Hour, testJWTSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
 	login := func() string {
 		t.Helper()
 		l, err := s.Login(ctx, LoginInput{Username: user.Username, Password: "old-password"})

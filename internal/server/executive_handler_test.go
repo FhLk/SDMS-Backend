@@ -92,7 +92,7 @@ func TestExecutiveReportsHTTPWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authentication := auth.New(db, time.Hour)
+	authentication := testAuthService(t, db)
 	login, err := authentication.Login(context.Background(), auth.LoginInput{Username: user.Username, Password: "test-password"})
 	if err != nil {
 		t.Fatal(err)

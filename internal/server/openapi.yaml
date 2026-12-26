@@ -8,7 +8,8 @@ info:
     Documents 57 application operations. /api/docs and /api/openapi.yaml are public documentation routes outside this count.
     Every JSON success response has `status`, optional `data`, and `message`.
     Every JSON error response has `status` and `message`.
-    Sign in on this origin with POST /api/auth/login to receive the HttpOnly session cookie.
+    Sign in on this origin with POST /api/auth/login to receive a signed JWT in an HttpOnly cookie.
+    The API checks the session and current account permissions on each protected request.
     Every operation requires an active session unless its security is explicitly empty.
     is_admin grants system administration. is_exec grants school-wide reporting.
     Division monitoring requires the head of that division or is_exec; an admin-only account has no reporting grant.
@@ -62,7 +63,7 @@ paths:
   /api/auth/login:
     post:
       tags: [Authentication]
-      summary: Sign in and create a session cookie
+      summary: Sign in and set the JWT session cookie
       operationId: login
       security: []
       requestBody:
@@ -1402,6 +1403,7 @@ components:
   securitySchemes:
     cookieAuth:
       type: apiKey
+      description: Signed session JWT set by login. Send it only as a cookie.
       in: cookie
       name: sdms_session
 

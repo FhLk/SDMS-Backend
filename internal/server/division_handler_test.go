@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/auth"
@@ -36,7 +35,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	if err := db.Model(&divisions[0]).Update("head_user_uuid", user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	authentication := auth.New(db, time.Hour)
+	authentication := testAuthService(t, db)
 	login, err := authentication.Login(ctx, auth.LoginInput{Username: user.Username, Password: "test-password"})
 	if err != nil {
 		t.Fatal(err)

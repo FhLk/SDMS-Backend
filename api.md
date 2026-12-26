@@ -45,7 +45,7 @@
 - OpenAPI 3.0 YAML: `http://localhost:8081/api/openapi.yaml`
 - บน Cloudflare ใช้ path `/api/docs` และ `/api/openapi.yaml` ต่อจากโดเมนเดียวกับ API
 - Path ของ endpoint ในเอกสารนี้ไม่รวม prefix `/api` เช่น `GET /me` เรียกจริงที่ `GET /api/me`
-- Authentication ใช้ server-side session cookie ชื่อ `sdms_session`
+- Authentication ใช้ JWT ใน session cookie ชื่อ `sdms_session`
 - Request และ response ปกติใช้ `application/json; charset=utf-8`
 - UUID ส่งเป็น JSON string ตามรูปแบบ UUID
 - วันที่ใช้รูปแบบ `YYYY-MM-DD` (ค.ศ.)
@@ -70,7 +70,9 @@ curl -b cookies.txt http://localhost:8081/api/me
 
 ยกเว้น `GET /health`, `POST /auth/login`, `POST /auth/logout` และหน้าเอกสาร `GET /docs`, `GET /openapi.yaml` ทุก endpoint ต้องส่ง session cookie ที่ยังใช้งานได้
 
-cookie ชื่อ `sdms_session` เป็น `HttpOnly`, path `/` และ `SameSite=Lax`; บน Cloudflare ตั้ง `Secure=true` ใน Worker ตัว token ไม่ถูกส่งกลับใน JSON body การเรียกจาก browser ให้ใช้ session cookie และอ่าน profile จาก `GET /me`
+คุกกี้ `sdms_session` เก็บ JWT ที่ลงลายเซ็น HS256 ใช้ `HttpOnly`, path `/` และ `SameSite=Lax` บน Cloudflare เปิด `Secure=true` ใน Worker การล็อกอินส่ง JWT ผ่าน `Set-Cookie` เท่านั้น ให้ browser ส่งคุกกี้และอ่าน profile จาก `GET /me`
+
+API ตรวจลายเซ็นและอายุ JWT พร้อมตรวจ session และสิทธิ์ปัจจุบันในฐานข้อมูลทุกครั้ง หาก JWT ไม่ถูกต้อง หมดอายุ หรือ session ถูกยกเลิก จะตอบ `401` หากเข้าสู่ระบบแล้วแต่สิทธิ์ไม่พอจะตอบ `403` เมื่ออัปเกรดจากคุกกี้รุ่นเดิมให้เข้าสู่ระบบใหม่
 
 | คำที่ใช้ในเอกสาร | สิทธิ์ |
 | --- | --- |

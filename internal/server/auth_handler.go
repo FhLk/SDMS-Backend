@@ -78,7 +78,7 @@ type meResponse struct {
 }
 
 // login validates the request, delegates credential checks to the auth service,
-// and returns the opaque session token only through a protected browser cookie.
+// and returns the signed session JWT only through a protected browser cookie.
 func (h authHandler) login(c fiber.Ctx) error {
 	if h.service == nil {
 		return apperror.New(fiber.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Authentication service unavailable")

@@ -37,6 +37,7 @@
 	"secrets": {
 		"required": [
 			"DATABASE_URL",
+			"JWT_SECRET",
 			"R2_ACCOUNT_ID",
 			"R2_ACCESS_KEY_ID",
 			"R2_SECRET_ACCESS_KEY",

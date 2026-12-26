@@ -41,7 +41,7 @@ func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 		return u
 	}
 	manager, teacher, other := createUser("manager", true), createUser("teacher", false), createUser("other", false)
-	authentication := auth.New(db, time.Hour)
+	authentication := testAuthService(t, db)
 	login := func(username string) string {
 		t.Helper()
 		l, err := authentication.Login(ctx, auth.LoginInput{Username: username, Password: "test-password"})

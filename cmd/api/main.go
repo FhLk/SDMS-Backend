@@ -61,7 +61,10 @@ func main() {
 
 	// The authentication service shares the application database connection and
 	// owns persistent sessions whose lifetime comes from runtime configuration.
-	authService := auth.New(db, cfg.Auth.SessionTTL)
+	authService, err := auth.New(db, cfg.Auth.SessionTTL, cfg.JWTSecret)
+	if err != nil {
+		log.Fatalf("application startup failed: configure authentication: %v", err)
+	}
 	userAdminService := admin.NewUserService(db)
 	organizationAdminService := admin.NewOrganizationService(db)
 	topicService := topic.NewService(db)

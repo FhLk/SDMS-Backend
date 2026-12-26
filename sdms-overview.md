@@ -111,7 +111,7 @@ flowchart LR
 
 | กลุ่ม | ความสามารถปัจจุบัน |
 | --- | --- |
-| Authentication | username/password, bcrypt, server-side session, HttpOnly cookie, logout และ `/me` |
+| Authentication | username/password, bcrypt, JWT ใน HttpOnly cookie, logout และ `/me` |
 | ผู้ใช้ | เพิ่ม/แก้/ปิด-เปิดบัญชี, reset password, directory บุคลากรที่ไม่เปิดเผยข้อมูลแอดมิน พร้อม flag eligibility, import CSV/XLSX สูงสุด 2,000 แถวแบบ all-or-nothing และ template ดาวน์โหลด |
 | โครงสร้างโรงเรียน | 4 ฝ่ายตั้งต้น, ตั้งหัวหน้าฝ่าย, สร้างและสลับปี/ภาคเรียนปัจจุบัน |
 | หัวข้อและฟอร์ม | สร้าง/แก้/ปิด/เปิด/ลบหัวข้อ, เลือกและแก้ผู้ต้องส่งเป็นรายคนแบบ atomic, ป้องกันถอดผู้ที่ส่งแล้ว, หัวข้อลับ, field 8 ชนิด และรักษาประวัติ field ที่มีคำตอบแล้วด้วยการซ่อนแทนลบ |
@@ -209,7 +209,8 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 ## Authentication และความปลอดภัยที่มีในโค้ด
 
 - password เก็บด้วย bcrypt และ login ใช้ dummy hash เมื่อไม่พบ username เพื่อลด username enumeration จาก timing
-- session token สุ่ม 32 bytes; browser ได้ opaque token แต่ฐานข้อมูลเก็บเฉพาะ SHA-256 hash
+- JWT ลงลายเซ็น HS256 ด้วย `JWT_SECRET` โดย `sub` คือ UUID บัญชี และ `jti` คือ UUID ของ session
+- API ตรวจลายเซ็น `iss`, `aud`, `iat`, `exp` และจับคู่ UUID ทั้งสองกับ SHA-256 ของ JWT ในตาราง `sessions` ก่อนใช้สิทธิ์ล่าสุดจากฐานข้อมูล
 - cookie เป็น `HttpOnly`, `SameSite=Lax`, path `/`; เปิด `Secure` ผ่าน `SESSION_COOKIE_SECURE`
 - session มี absolute TTL ค่าเริ่มต้น 24 ชั่วโมง และอัปเดต `last_seen_at` ไม่เกินหนึ่งครั้งต่อ 5 นาที
 - logout, reset password และการปิดบัญชียกเลิก session ฝั่ง server
@@ -229,7 +230,7 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 | ฐานข้อมูล | PostgreSQL 17; local instance ผ่าน Docker Compose |
 | Object storage | local filesystem (ค่าเริ่มต้น) หรือ Cloudflare R2 ผ่าน AWS SDK v2 |
 | Spreadsheet | Excelize สำหรับ import/template XLSX |
-| Authentication | username/password + server-side session cookie |
+| Authentication | username/password + JWT session cookie |
 | Frontend | ไม่ได้อยู่ใน repository นี้; product design เดิมวางไว้เป็น Next.js/TypeScript |
 | Production hosting | ยังไม่ได้กำหนดหรือ encode ไว้ใน repository; Cloudflare ที่ใช้อยู่ในโค้ดหมายถึง R2 storage ไม่ใช่หลักฐานว่า Go API deploy บน Cloudflare |
 
@@ -241,7 +242,7 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 | --- | --- |
 | Server | `SERVER_HOST`, `SERVER_PORT` หรือ `PORT` |
 | Database | `DATABASE_URL` หรือชุด `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`; รวม `DB_SCHEMA` และ connection pool settings |
-| Session | `SESSION_TTL`, `SESSION_COOKIE_NAME`, `SESSION_COOKIE_SECURE` |
+| Session | `JWT_SECRET`, `SESSION_TTL`, `SESSION_COOKIE_NAME`, `SESSION_COOKIE_SECURE` |
 | Storage | `FILE_STORAGE_DRIVER=local|r2`, `LOCAL_UPLOAD_DIR`, `STAGED_UPLOAD_TTL`, `UPLOAD_CLEANUP_INTERVAL` |
 | R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PREFIX`, `R2_SESSION_TOKEN`, `R2_ENDPOINT` |
 
@@ -253,6 +254,7 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 
 ```powershell
 Copy-Item .env.example .env
+# ตั้ง JWT_SECRET ใน .env ด้วยผลจาก openssl rand -hex 32 หนึ่งครั้ง
 docker compose up -d
 go run ./cmd/migrate
 go run ./cmd/create-admin -username admin -password '<อย่างน้อย 8 ตัวอักษร>' -first-name 'ผู้ดูแลระบบ'

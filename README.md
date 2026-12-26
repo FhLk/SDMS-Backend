@@ -45,7 +45,7 @@ Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับร
 **รันในเครื่อง**
 
 1. เปิด Docker Desktop ให้ Docker Engine พร้อมทำงาน
-2. คัดลอก `.env.example` เป็น `.env` หากยังไม่มีไฟล์ `.env`
+2. คัดลอก `.env.example` เป็น `.env` หากยังไม่มีไฟล์ แล้วตั้ง `JWT_SECRET` ด้วยค่าที่สุ่มจาก `openssl rand -hex 32` หนึ่งครั้ง
 3. เปิด PostgreSQL ด้วย `docker compose up -d postgres`
 4. สร้าง schema ตาราง และข้อมูลตั้งต้นด้วย `go run ./cmd/migrate`
 5. สร้างแอดมินคนแรกตามคำสั่งใน BE-02
@@ -105,6 +105,12 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 ### BE-03 · Login / Logout / Me
 
 `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/me`
+
+API ต้องมี `JWT_SECRET` อย่างน้อย 32 ไบต์ ใช้ค่าเดียวกันทุก instance ใน environment เดียวกัน และแยกค่าสำหรับ production บน Cloudflare ให้ตั้งด้วย `npx wrangler secret put JWT_SECRET` ก่อน deploy เปิด `SESSION_COOKIE_SECURE=true` เมื่อให้บริการผ่าน HTTPS
+
+เมื่อเข้าสู่ระบบ API จะส่ง JWT ที่ลงลายเซ็น HS256 ผ่านคุกกี้ `sdms_session` แบบ `HttpOnly` และ `SameSite=Lax` อายุเริ่มต้น 24 ชั่วโมง ปรับด้วย `SESSION_TTL` เป็นจำนวนเต็มวินาทีขึ้นไป เช่น `12h` ทุกคำขอที่ต้องเข้าสู่ระบบจะตรวจ JWT กับแถวใน `sessions` และอ่านสิทธิ์ปัจจุบันจากฐานข้อมูล การออกจากระบบจึงเพิกถอน JWT ได้ทันที
+
+ใช้ตารางเดิมได้โดยไม่ต้อง migrate เมื่อเปลี่ยนจากคุกกี้รุ่นเดิมหรือเปลี่ยน `JWT_SECRET` ผู้ใช้ต้องเข้าสู่ระบบใหม่
 
 ต้องทำก่อน: BE-02
 

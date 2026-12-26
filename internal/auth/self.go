@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/FhLk/SDMS-Backend/internal/audit"
@@ -33,28 +32,22 @@ type ChangePasswordInput struct {
 	NewPassword     string `json:"new_password"`
 }
 
-// Recheck the session after acquiring the account lock; login and administrator
-// resets follow the same account-before-session order.
-func lockSessionUser(tx *gorm.DB, token string, now time.Time) (model.User, error) {
-	if token == "" {
+// The verified subject lets us lock the account first, then check the session
+// under that lock, in the same order as login and administrator resets.
+func (s *Service) lockSessionUser(tx *gorm.DB, token string) (model.User, error) {
+	identity, err := s.verifySession(token)
+	if err != nil {
 		return model.User{}, ErrUnauthenticated
 	}
-	var session model.Session
-	if err := tx.Where("token_hash = ? AND expires_at > ?", hashToken(token), now).Take(&session).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.User{}, ErrUnauthenticated
-		}
-		return model.User{}, err
-	}
 	var user model.User
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND deactivated_at IS NULL", session.UserID).Take(&user).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND deactivated_at IS NULL", identity.UserID).Take(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return user, ErrUnauthenticated
 		}
 		return user, err
 	}
 	var count int64
-	if err := tx.Model(&model.Session{}).Where("uuid = ? AND expires_at > ?", session.ID, now).Count(&count).Error; err != nil {
+	if err := tx.Model(&model.Session{}).Where(identity).Where("expires_at > ?", s.now()).Count(&count).Error; err != nil {
 		return user, err
 	}
 	if count != 1 {
@@ -117,7 +110,7 @@ func (s *Service) updateProfile(ctx context.Context, token string, updates map[s
 	var result Profile
 	key, swap := updates["avatar_key"].(string)
 	err := storagecleanup.Transaction(ctx, s.db, store, key, func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
-		user, err := lockSessionUser(tx, token, s.now())
+		user, err := s.lockSessionUser(tx, token)
 		if err != nil {
 			return err
 		}
@@ -158,7 +151,7 @@ func (s *Service) ChangePassword(ctx context.Context, token string, input Change
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		user, err := lockSessionUser(tx, token, s.now())
+		user, err := s.lockSessionUser(tx, token)
 		if err != nil {
 			return err
 		}

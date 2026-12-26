@@ -48,10 +48,11 @@ var (
 
 // Config contains all settings required to start the application.
 type Config struct {
-	Server   ServerConfig
-	Database DatabaseConfig
-	Auth     AuthConfig
-	Uploads  UploadConfig
+	Server    ServerConfig
+	Database  DatabaseConfig
+	Auth      AuthConfig
+	JWTSecret string `json:"-"`
+	Uploads   UploadConfig
 }
 
 // ServerConfig controls which network address the HTTP server listens on.
@@ -197,6 +198,7 @@ func load(databaseURLOverride string) (Config, error) {
 	}
 
 	return Config{
+		JWTSecret: strings.TrimSpace(os.Getenv("JWT_SECRET")),
 		Server: ServerConfig{
 			Host: firstNonEmpty(os.Getenv("SERVER_HOST"), defaultServerHost),
 			Port: serverPort,

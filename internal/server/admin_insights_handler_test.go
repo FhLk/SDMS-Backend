@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/auth"
@@ -97,7 +96,7 @@ func TestAdminHTTPFlowWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := New(Dependencies{Auth: auth.New(db, time.Hour), AuthConfig: testAuthConfig(), UserAdmin: users, AdminInsights: admin.NewInsightsService(db)})
+	app := New(Dependencies{Auth: testAuthService(t, db), AuthConfig: testAuthConfig(), UserAdmin: users, AdminInsights: admin.NewInsightsService(db)})
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"admin","password":"admin-password"}`))
 	req.Header.Set("Content-Type", "application/json")
 	login, err := app.Test(req)
@@ -109,6 +108,9 @@ func TestAdminHTTPFlowWithPostgreSQL(t *testing.T) {
 		t.Fatalf("login: %d", login.StatusCode)
 	}
 	cookie := login.Cookies()[0]
+	if cookie.Name != testAuthConfig().CookieName || !cookie.HttpOnly || strings.Count(cookie.Value, ".") != 2 {
+		t.Fatal("expected a JWT in the HttpOnly session cookie")
+	}
 	call := func(method, path, body string, want int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -159,4 +161,18 @@ func TestAdminHTTPFlowWithPostgreSQL(t *testing.T) {
 		t.Fatal("password in audit response")
 	}
 	call(http.MethodGet, "/api/admin/overview", "", http.StatusOK)
+
+	// The same signed cookie must reflect a role change on the next request.
+	if err := db.Model(&model.User{}).Where("uuid = ?", owner.ID).Update("is_admin", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	call(http.MethodGet, "/api/admin/overview", "", http.StatusForbidden)
+	call(http.MethodGet, "/api/me", "", http.StatusOK)
+	original := cookie.Value
+	cookie.Value += "x"
+	call(http.MethodGet, "/api/me", "", http.StatusUnauthorized)
+	cookie.Value = original
+	call(http.MethodPost, "/api/auth/logout", "", http.StatusOK)
+	call(http.MethodGet, "/api/me", "", http.StatusUnauthorized)
+	call(http.MethodPost, "/api/auth/logout", "", http.StatusOK)
 }

@@ -1,19 +1,15 @@
-// Package auth จัดการ login, server-side session และข้อมูลผู้ใช้ปัจจุบัน.
+// Package auth จัดการ login, JWT session และข้อมูลผู้ใช้ปัจจุบัน.
 package auth
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -35,7 +31,7 @@ type LoginInput struct {
 	UserAgent string
 }
 
-// LoginResult returns the opaque token once; only its hash is stored in PostgreSQL.
+// LoginResult supplies the signed JWT to the cookie handler.
 type LoginResult struct {
 	Token     string
 	ExpiresAt time.Time
@@ -53,17 +49,23 @@ type Service struct {
 	db         *gorm.DB
 	sessionTTL time.Duration
 	now        func() time.Time
-	random     io.Reader
+	signingKey []byte
 }
 
 // New creates an authentication service backed by PostgreSQL through GORM.
-func New(db *gorm.DB, sessionTTL time.Duration) *Service {
+func New(db *gorm.DB, sessionTTL time.Duration, secret string) (*Service, error) {
+	if len(strings.TrimSpace(secret)) < 32 {
+		return nil, errors.New("JWT_SECRET must contain at least 32 bytes")
+	}
+	if sessionTTL < time.Second || sessionTTL%time.Second != 0 {
+		return nil, errors.New("SESSION_TTL must be a positive whole number of seconds")
+	}
 	return &Service{
 		db:         db,
 		sessionTTL: sessionTTL,
 		now:        time.Now,
-		random:     rand.Reader,
-	}
+		signingKey: []byte(secret),
+	}, nil
 }
 
 // Login verifies bcrypt credentials and creates a new server-side session.
@@ -88,14 +90,19 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	token, tokenHash, err := newSessionToken(s.random)
+	sessionID, err := uuid.NewV7()
 	if err != nil {
-		return LoginResult{}, fmt.Errorf("generate session token: %w", err)
+		return LoginResult{}, fmt.Errorf("generate session ID: %w", err)
 	}
-	now := s.now()
+	now := s.now().UTC().Truncate(time.Second)
 	expiresAt := now.Add(s.sessionTTL)
+	token, err := s.signSession(user.ID, sessionID, now, expiresAt)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("sign session JWT: %w", err)
+	}
 	session := model.Session{
-		TokenHash:  tokenHash,
+		IDModel:    model.IDModel{ID: sessionID},
+		TokenHash:  hashToken(token),
 		UserID:     user.ID,
 		ExpiresAt:  expiresAt,
 		LastSeenAt: now,
@@ -121,11 +128,12 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 
 // Logout revokes the supplied token. Missing or already-revoked tokens are successful.
 func (s *Service) Logout(ctx context.Context, token string) error {
-	if token == "" {
+	identity, err := s.verifySession(token)
+	if err != nil {
 		return nil
 	}
 	if err := s.db.WithContext(ctx).
-		Where("token_hash = ?", hashToken(token)).
+		Where(identity).
 		Delete(&model.Session{}).Error; err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
@@ -135,20 +143,21 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 // CurrentUser validates a session and returns all universal divisions plus the
 // subset that the user currently heads.
 func (s *Service) CurrentUser(ctx context.Context, token string) (Profile, error) {
-	if token == "" {
+	identity, err := s.verifySession(token)
+	if err != nil {
 		return Profile{}, ErrUnauthenticated
 	}
 
 	var session model.Session
 	query := s.db.WithContext(ctx).
 		Preload("User").
-		Where("token_hash = ?", hashToken(token)).
+		Where(identity).
 		Limit(1).
 		Find(&session)
 	if query.Error != nil {
 		return Profile{}, fmt.Errorf("find session: %w", query.Error)
 	}
-	if query.RowsAffected == 0 {
+	if query.RowsAffected == 0 || session.User.ID != identity.UserID {
 		return Profile{}, ErrUnauthenticated
 	}
 
@@ -189,20 +198,6 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (Profile, error
 		Divisions:     divisions,
 		HeadDivisions: headDivisions,
 	}, nil
-}
-
-func newSessionToken(random io.Reader) (token string, tokenHash string, err error) {
-	bytes := make([]byte, 32)
-	if _, err := io.ReadFull(random, bytes); err != nil {
-		return "", "", err
-	}
-	token = base64.RawURLEncoding.EncodeToString(bytes)
-	return token, hashToken(token), nil
-}
-
-func hashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
 }
 
 func truncate(value string, maximum int) string {

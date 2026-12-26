@@ -16,6 +16,7 @@ func TestLoadWithDatabaseURL(t *testing.T) {
 	t.Setenv("DB_CONN_MAX_LIFETIME", "30m")
 	t.Setenv("DB_CONN_MAX_IDLE_TIME", "4m")
 	t.Setenv("SESSION_TTL", "12h")
+	t.Setenv("JWT_SECRET", strings.Repeat("k", 32))
 	t.Setenv("SESSION_COOKIE_NAME", "school_session")
 	t.Setenv("SESSION_COOKIE_SECURE", "true")
 
@@ -38,6 +39,9 @@ func TestLoadWithDatabaseURL(t *testing.T) {
 	}
 	if got, want := cfg.Auth.SessionTTL, 12*time.Hour; got != want {
 		t.Fatalf("Auth.SessionTTL = %v, want %v", got, want)
+	}
+	if cfg.JWTSecret != strings.Repeat("k", 32) {
+		t.Fatal("JWT_SECRET was not loaded")
 	}
 	if got, want := cfg.Auth.CookieName, "school_session"; got != want {
 		t.Fatalf("Auth.CookieName = %q, want %q", got, want)

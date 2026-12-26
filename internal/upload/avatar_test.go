@@ -34,7 +34,10 @@ func TestR2AvatarDeletionRetryWithPostgreSQL(t *testing.T) {
 	if err := db.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
-	accounts := auth.New(db, time.Hour)
+	accounts, err := auth.New(db, time.Hour, strings.Repeat("a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	session, err := accounts.Login(t.Context(), auth.LoginInput{Username: account.Username, Password: "password"})
 	if err != nil {
 		t.Fatal(err)
