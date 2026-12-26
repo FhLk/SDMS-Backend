@@ -19,6 +19,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/database"
 	"github.com/FhLk/SDMS-Backend/internal/migration"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/FhLk/SDMS-Backend/internal/upload"
 	"github.com/google/uuid"
@@ -215,6 +216,7 @@ func main() {
 		{Position: 5, Type: model.FieldChoice, Label: "Choice", Options: []string{"A", "B"}},
 		{Position: 6, Type: model.FieldFile, Label: "File"},
 		{Position: 7, Type: model.FieldLink, Label: "Link", Required: true},
+		{Position: 8, Type: model.FieldMultiChoice, Label: "Multiple choices", Options: []string{"A", "B", "C"}, Required: true},
 	}
 	works := map[string]model.Topic{}
 	workDivisionID := divisions[0].ID
@@ -272,18 +274,20 @@ func removeFixtures(ctx context.Context, db *gorm.DB, cfg config.Config, run str
 		if err := db.Where("topic_uuid IN ?", ids).Find(&files).Error; err != nil {
 			return err
 		}
+		var store upload.ObjectStore
 		if len(files) > 0 {
-			store, err := upload.NewObjectStore(ctx, cfg.Uploads)
+			var err error
+			store, err = upload.NewObjectStore(ctx, cfg.Uploads)
 			if err != nil {
 				return err
 			}
+		}
+		if err := storagecleanup.Transaction(ctx, db, store, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 			for _, file := range files {
-				if err := store.Trash(ctx, file.ObjectKey); err != nil {
+				if err := enqueue(file.ObjectKey); err != nil {
 					return err
 				}
 			}
-		}
-		if err := db.Transaction(func(tx *gorm.DB) error {
 			for _, table := range []any{&model.SubmissionDraft{}, &model.Notification{}, &model.File{}, &model.Submission{}, &model.TopicAssignee{}, &model.TopicField{}, &model.Topic{}} {
 				column := "topic_uuid"
 				if _, ok := table.(*model.Topic); ok {

@@ -98,7 +98,7 @@ function values(kind, role, uploaded) {
   const answer = {};
   for (const f of fixture.topics[kind].Fields) {
     if (f.Type==='file') { if(uploaded) answer[f.id]=[uploaded]; continue; }
-    answer[f.id]=({text:`${run} answer ${role}`,para:'API audit paragraph',num:12.5,date:'2026-12-10',choice:'A',link:`https://drive.google.com/file/d/${run}-${role}/view?usp=sharing`})[f.Type];
+    answer[f.id]=({text:`${run} answer ${role}`,para:'API audit paragraph',num:12.5,date:'2026-12-10',choice:'A',multichoice:['A','C'],link:`https://drive.google.com/file/d/${run}-${role}/view?usp=sharing`})[f.Type];
   }
   return answer;
 }

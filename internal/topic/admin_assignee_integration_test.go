@@ -81,11 +81,11 @@ func TestAdminAssigneeRulesPostgreSQL(t *testing.T) {
 			Fields: []topic.FieldInput{{Type: model.FieldText, Label: "Answer"}}, AssigneeIDs: &selected,
 		})
 		var validation *admin.ValidationError
-		if !errors.As(err, &validation) || validation.Field != "assignee_uuids[1]" {
+		if !errors.As(err, &validation) || validation.Field != "assignee_ids[1]" {
 			t.Fatalf("explicit admin assignment error = %v", err)
 		}
 		_, err = service.Update(context.Background(), created.ID, topic.UpdateInput{AssigneeIDs: &selected})
-		if !errors.As(err, &validation) || validation.Field != "assignee_uuids[1]" {
+		if !errors.As(err, &validation) || validation.Field != "assignee_ids[1]" {
 			t.Fatalf("add admin assignment error = %v", err)
 		}
 	}

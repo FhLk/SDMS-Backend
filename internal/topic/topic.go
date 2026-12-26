@@ -219,7 +219,7 @@ func validateTopicFields(fields []FieldInput) error {
 		positions[field.Position] = struct{}{}
 
 		if !validFieldType(field.Type) {
-			return validationError(path+".type", "field type must be text, para, num, date, choice, file, or link")
+			return validationError(path+".type", "field type must be text, para, num, date, choice, multichoice, file, or link")
 		}
 		if field.Label == "" {
 			return validationError(path+".label", "field label is required")
@@ -228,9 +228,9 @@ func validateTopicFields(fields []FieldInput) error {
 			return validationError(path+".label", "field label must not exceed 120 characters")
 		}
 
-		if field.Type != model.FieldChoice {
+		if field.Type != model.FieldChoice && field.Type != model.FieldMultiChoice {
 			if len(field.Options) > 0 {
-				return validationError(path+".options", "options are allowed only for choice fields")
+				return validationError(path+".options", "options are allowed only for choice and multichoice fields")
 			}
 			continue
 		}
@@ -268,7 +268,7 @@ func validateChoiceOptions(path string, options []string) error {
 
 func validFieldType(value string) bool {
 	switch value {
-	case model.FieldText, model.FieldPara, model.FieldNum, model.FieldDate, model.FieldChoice, model.FieldFile, model.FieldLink:
+	case model.FieldText, model.FieldPara, model.FieldNum, model.FieldDate, model.FieldChoice, model.FieldMultiChoice, model.FieldFile, model.FieldLink:
 		return true
 	default:
 		return false

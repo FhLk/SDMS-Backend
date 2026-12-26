@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -31,13 +32,9 @@ var (
 
 var bangkokLocation = time.FixedZone("Asia/Bangkok", 7*60*60)
 
-type objectRemover interface {
-	Trash(context.Context, string) error
-}
-
 type Service struct {
 	db    *gorm.DB
-	store objectRemover
+	store storagecleanup.Remover
 	now   func() time.Time
 }
 
@@ -59,7 +56,7 @@ type Detail struct {
 	Status     *string
 }
 
-func NewService(db *gorm.DB, store objectRemover) *Service {
+func NewService(db *gorm.DB, store storagecleanup.Remover) *Service {
 	return &Service{db: db, store: store, now: time.Now}
 }
 
@@ -124,7 +121,7 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 	}
 
 	var detail Detail
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := storagecleanup.Transaction(ctx, s.db, s.store, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 		topic, err := loadSubmissionTopic(tx, input.TopicID, true)
 		if err != nil {
 			return err
@@ -183,7 +180,7 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 			current.UpdatedAt = now
 		}
 
-		if err := s.reconcileFiles(ctx, tx, current, topic.Fields, references); err != nil {
+		if err := reconcileFiles(tx, enqueue, current, topic.Fields, references); err != nil {
 			return err
 		}
 		if err := tx.Where("topic_uuid = ? AND user_uuid = ?", input.TopicID, input.UserID).Delete(&model.SubmissionDraft{}).Error; err != nil {
@@ -354,7 +351,7 @@ func preserveHiddenValues(existing *model.Submission, activeFields []model.Topic
 	return nil
 }
 
-func (s *Service) reconcileFiles(ctx context.Context, db *gorm.DB, submission *model.Submission, activeFields []model.TopicField, references []fileReference) error {
+func reconcileFiles(db *gorm.DB, enqueue storagecleanup.Enqueue, submission *model.Submission, activeFields []model.TopicField, references []fileReference) error {
 	currentFiles := make([]model.File, 0)
 	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("submission_uuid = ? AND status = ?", submission.ID, model.FileAttached).
@@ -370,8 +367,7 @@ func (s *Service) reconcileFiles(ctx context.Context, db *gorm.DB, submission *m
 		active[field.ID] = struct{}{}
 	}
 
-	// เก็บไฟล์ของช่องที่ถูกซ่อนไว้เพื่อรักษาประวัติ แต่ลบ object ของช่องปัจจุบัน
-	// ที่ผู้ใช้เอาออกจากคำตอบฉบับแก้ไขแล้ว.
+	// เก็บไฟล์ของช่องที่ซ่อนไว้ จองการลบเฉพาะไฟล์ที่ผู้ใช้เอาออกจากช่องปัจจุบัน
 	for _, file := range currentFiles {
 		if _, fieldIsActive := active[file.FieldID]; !fieldIsActive {
 			continue
@@ -379,10 +375,7 @@ func (s *Service) reconcileFiles(ctx context.Context, db *gorm.DB, submission *m
 		if _, keep := requested[file.ID]; keep {
 			continue
 		}
-		if s.store == nil {
-			return errors.New("submission storage is unavailable")
-		}
-		if err := s.store.Trash(ctx, file.ObjectKey); err != nil {
+		if err := enqueue(file.ObjectKey); err != nil {
 			return err
 		}
 		if err := db.Model(&model.File{}).Where("uuid = ?", file.ID).

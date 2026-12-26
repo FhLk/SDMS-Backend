@@ -22,6 +22,7 @@ func TestNormalizeSubmissionValuesAcceptsEveryFieldType(t *testing.T) {
 		fields[4].ID.String(): json.RawMessage(`"ม.2"`),
 		fields[5].ID.String(): json.RawMessage(`["` + fileID.String() + `"]`),
 		fields[6].ID.String(): json.RawMessage(`"https://drive.google.com/file/d/example/view"`),
+		fields[7].ID.String(): json.RawMessage(`[" ม.2 ", "ม.1"]`),
 	}
 
 	normalized, references, violations := normalizeSubmissionValues(values, fields)
@@ -30,6 +31,9 @@ func TestNormalizeSubmissionValuesAcceptsEveryFieldType(t *testing.T) {
 	}
 	if got := string(normalized[fields[0].ID.String()]); got != `"ข้อความ"` {
 		t.Fatalf("normalized text = %s, want trimmed value", got)
+	}
+	if got := string(normalized[fields[7].ID.String()]); got != `["ม.2","ม.1"]` {
+		t.Fatalf("normalized multichoice = %s, want trimmed values in submitted order", got)
 	}
 	if len(references) != 1 || references[0].ID != fileID || references[0].FieldID != fields[5].ID {
 		t.Fatalf("file references = %+v", references)
@@ -48,10 +52,11 @@ func TestNormalizeSubmissionValuesReturnsAllFieldViolations(t *testing.T) {
 		fields[4].ID.String(): json.RawMessage(`"ม.9"`),
 		fields[5].ID.String(): json.RawMessage(`["not-a-uuid"]`),
 		fields[6].ID.String(): json.RawMessage(`"javascript:alert(1)"`),
+		fields[7].ID.String(): json.RawMessage(`["ม.1", "ม.9"]`),
 	}
 
 	_, _, violations := normalizeSubmissionValues(values, fields)
-	if got, want := len(violations), 8; got != want {
+	if got, want := len(violations), 9; got != want {
 		t.Fatalf("violations = %+v, want %d items", violations, want)
 	}
 	seen := make(map[string]bool, len(violations))
@@ -98,6 +103,53 @@ func validationTestFields() []model.TopicField {
 		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldChoice, Required: true, Options: datatypes.JSON(choiceOptions)},
 		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldFile, Required: true},
 		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldLink, Required: true},
+		{IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldMultiChoice, Required: true, Options: datatypes.JSON(choiceOptions)},
+	}
+}
+
+func TestMultiChoiceValuesValidation(t *testing.T) {
+	field := model.TopicField{
+		IDModel: model.IDModel{ID: uuid.New()}, Type: model.FieldMultiChoice,
+		Options: datatypes.JSON(`["A","B","C"]`),
+	}
+	key := field.ID.String()
+	for _, tt := range []struct {
+		name, raw, want   string
+		required, invalid bool
+	}{
+		{"one selection", `[" B "]`, `["B"]`, true, false},
+		{"multiple selections", `["C", " A "]`, `["C","A"]`, true, false},
+		{"empty optional", `[]`, "", false, false},
+		{"null optional", `null`, "", false, false},
+		{"empty required", `[]`, "", true, true},
+		{"null required", `null`, "", true, true},
+		{"scalar", `"A"`, "", false, true},
+		{"duplicate after trim", `["A"," A "]`, "", false, true},
+		{"unknown option", `["B","D"]`, "", false, true},
+		{"case mismatch", `["a"]`, "", false, true},
+		{"blank option", `[" "]`, "", false, true},
+		{"null item", `["A",null]`, "", false, true},
+		{"numeric item", `["A",1]`, "", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			field.Required = tt.required
+			values := map[string]json.RawMessage{key: json.RawMessage(tt.raw)}
+			got, files, violations := normalizeSubmissionValues(values, []model.TopicField{field})
+			if string(got[key]) != tt.want || len(files) != 0 {
+				t.Fatalf("values = %s, files = %v", got, files)
+			}
+			if tt.invalid {
+				if len(violations) != 1 || violations[0].Field != "values."+key || violations[0].FieldID == nil || *violations[0].FieldID != field.ID {
+					t.Fatalf("want one error for multichoice field, got %+v", violations)
+				}
+			} else if len(violations) != 0 {
+				t.Fatalf("unexpected errors: %+v", violations)
+			}
+		})
+	}
+	field.Type = model.FieldChoice
+	if _, _, message := normalizeFieldValue(field, json.RawMessage(`["A"]`), "values."+key); message == "" {
+		t.Fatal("single choice accepted an array")
 	}
 }
 

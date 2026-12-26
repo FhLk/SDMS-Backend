@@ -15,6 +15,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
@@ -204,8 +205,8 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 	if err := service.Delete(context.Background(), uploaded.ID, user.ID); err != nil {
 		t.Fatalf("Delete(owner) error = %v", err)
 	}
-	if !store.wasTrashed(uploaded.ObjectKey) {
-		t.Fatalf("file %q was not trashed", uploaded.ObjectKey)
+	if store.wasTrashed(uploaded.ObjectKey) {
+		t.Fatal("file was deleted before the outer transaction committed")
 	}
 	if err := tx.Select("status").Where("uuid = ?", uploaded.ID).Take(&persisted).Error; err != nil {
 		t.Fatalf("reload deleted metadata: %v", err)
@@ -236,8 +237,67 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CleanupExpired() error = %v", err)
 	}
-	if cleaned != 1 || !store.wasTrashed(expired.ObjectKey) {
-		t.Fatalf("cleanup = %d, trashed = %v; want 1/true", cleaned, store.wasTrashed(expired.ObjectKey))
+	if cleaned != 1 || store.wasTrashed(expired.ObjectKey) {
+		t.Fatalf("cleanup = %d, trashed = %v; want 1/false before commit", cleaned, store.wasTrashed(expired.ObjectKey))
+	}
+	var pending int64
+	if err := tx.Model(&model.StorageDeletion{}).Where("object_key IN ? AND attempts = 0", []string{uploaded.ObjectKey, expired.ObjectKey}).Count(&pending).Error; err != nil || pending != 2 {
+		t.Fatalf("pending staged deletions = %d, want 2: %v", pending, err)
+	}
+}
+
+func TestCommittedStagedDeletionAndExpiry(t *testing.T) {
+	ctx := t.Context()
+	db := testutil.PostgreSQL(t)
+	user := model.User{Username: "staged-owner", FirstName: "Owner", PasswordHash: "test"}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	var division model.Division
+	if err := db.First(&division).Error; err != nil {
+		t.Fatal(err)
+	}
+	work, err := topic.NewService(db).Create(ctx, topic.CreateInput{
+		DivisionID: division.ID, CreatedByID: user.ID, Title: "Staged uploads", DueDate: "2099-12-31",
+		Fields: []topic.FieldInput{{Type: model.FieldFile, Label: "Document"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := newMemoryStore()
+	service := NewService(db, store, time.Hour)
+	upload := func() model.File {
+		t.Helper()
+		file, err := service.Upload(ctx, UploadInput{
+			TopicID: work.ID, FieldID: work.Fields[0].ID, UploadedByID: user.ID,
+			OriginalName: "file.txt", Content: strings.NewReader("data"), SizeHint: 4,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	manual, expired := upload(), upload()
+	if err := service.Delete(ctx, manual.ID, user.ID); err != nil || !store.wasTrashed(manual.ObjectKey) {
+		t.Fatalf("manual delete after commit: %v", err)
+	}
+	// Even a stale queue entry cannot remove a file that is still staged.
+	job := model.StorageDeletion{ObjectKey: expired.ObjectKey}
+	if err := db.Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n, err := service.CleanupDeletions(ctx); err == nil || n != 0 || store.wasTrashed(expired.ObjectKey) {
+		t.Fatalf("live staged file not protected: %d, %v", n, err)
+	}
+	service.now = func() time.Time { return expired.CreatedAt.Add(2 * time.Hour) }
+	if n, err := service.CleanupExpired(ctx); err != nil || n != 1 {
+		t.Fatalf("expire staged file: %d, %v", n, err)
+	}
+	if err := db.Model(&job).Update("next_retry_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n, err := service.CleanupDeletions(ctx); err != nil || n != 1 || !store.wasTrashed(expired.ObjectKey) {
+		t.Fatalf("expired file cleanup: %d, %v", n, err)
 	}
 }
 

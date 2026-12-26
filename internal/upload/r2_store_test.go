@@ -9,6 +9,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 func TestR2StoreBuildsPrefixUploadsAndDeletes(t *testing.T) {
@@ -62,6 +63,14 @@ func TestR2StoreBuildsPrefixUploadsAndDeletes(t *testing.T) {
 	if client.deleted == nil || aws.ToString(client.deleted.Key) != objectKey {
 		t.Fatalf("DeleteObject input = %+v", client.deleted)
 	}
+	client.deleteErr = &types.NoSuchKey{}
+	if err := store.Trash(t.Context(), objectKey); err != nil {
+		t.Fatalf("repeat delete: %v", err)
+	}
+	client.deleteErr = &types.NoSuchBucket{}
+	if err := store.Trash(t.Context(), objectKey); err == nil {
+		t.Fatal("missing bucket must be retried")
+	}
 }
 
 func TestNewR2StoreBuildsOfficialEndpoint(t *testing.T) {
@@ -87,9 +96,10 @@ func TestR2PrefixRejectsTraversal(t *testing.T) {
 }
 
 type fakeR2Client struct {
-	put     *s3.PutObjectInput
-	got     *s3.GetObjectInput
-	deleted *s3.DeleteObjectInput
+	put       *s3.PutObjectInput
+	got       *s3.GetObjectInput
+	deleted   *s3.DeleteObjectInput
+	deleteErr error
 }
 
 func (f *fakeR2Client) PutObject(_ context.Context, input *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -104,5 +114,5 @@ func (f *fakeR2Client) GetObject(_ context.Context, input *s3.GetObjectInput, _ 
 
 func (f *fakeR2Client) DeleteObject(_ context.Context, input *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
 	f.deleted = input
-	return &s3.DeleteObjectOutput{}, nil
+	return &s3.DeleteObjectOutput{}, f.deleteErr
 }

@@ -33,20 +33,21 @@ func (m *IDModel) BeforeCreate(_ *gorm.DB) error {
 
 // ประเภทช่องในฟอร์ม
 const (
-	FieldText   = "text"   // ข้อความ
-	FieldPara   = "para"   // ข้อความยาว
-	FieldNum    = "num"    // ตัวเลข
-	FieldDate   = "date"   // วันที่
-	FieldChoice = "choice" // ตัวเลือก
-	FieldFile   = "file"   // ไฟล์
-	FieldLink   = "link"   // ลิงก์ภายนอก
+	FieldText        = "text"        // ข้อความ
+	FieldPara        = "para"        // ข้อความยาว
+	FieldNum         = "num"         // ตัวเลข
+	FieldDate        = "date"        // วันที่
+	FieldChoice      = "choice"      // เลือกข้อเดียว
+	FieldMultiChoice = "multichoice" // เลือกได้หลายข้อ
+	FieldFile        = "file"        // ไฟล์
+	FieldLink        = "link"        // ลิงก์ภายนอก
 )
 
 // สถานะไฟล์
 const (
 	FileStaged   = "staged"   // อัปโหลดแล้ว ยังไม่ได้ผูกกับคำตอบ
 	FileAttached = "attached" // ผูกกับคำตอบแล้ว
-	FileTrashed  = "trashed"  // ถูกเอาออกและลบ object จาก storage แล้ว
+	FileTrashed  = "trashed"  // เอาออกแล้ว อาจอยู่ระหว่างรอลบ object จาก storage
 )
 
 // User บุคลากร 1 คน — ไม่ลบจริง ใช้ DeactivatedAt แทน
@@ -54,7 +55,7 @@ type User struct {
 	IDModel
 	Username     string `gorm:"size:32;not null;uniqueIndex;check:chk_accounts_username,username ~ '^[a-z0-9._-]{3,32}$'"`
 	PasswordHash string `gorm:"not null" json:"-"`
-	AvatarKey    string `gorm:"not null;default:''" json:"-"`
+	AvatarKey    string `gorm:"not null;default:'';index:idx_accounts_avatar_key,where:avatar_key <> ''" json:"-"`
 	Prefix       string `gorm:"size:30;not null;default:''"`
 	FirstName    string `gorm:"size:120;not null"`
 	LastName     string `gorm:"size:120;not null;default:''"`
@@ -129,10 +130,10 @@ type TopicField struct {
 	IDModel
 	TopicID   uuid.UUID      `gorm:"type:uuid;not null;index;column:topic_uuid"`
 	Position  int16          `gorm:"not null"`
-	Type      string         `gorm:"size:10;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','file','link')"`
+	Type      string         `gorm:"type:text;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','multichoice','file','link')"`
 	Label     string         `gorm:"size:120;not null"`
 	Required  bool           `gorm:"not null;default:true"`
-	Options   datatypes.JSON `gorm:"type:jsonb;not null;default:'[]'"` // เฉพาะ choice: ["ม.1","ม.2"]
+	Options   datatypes.JSON `gorm:"type:jsonb;not null;default:'[]'"` // choice และ multichoice เช่น ["ม.1","ม.2"]
 	HiddenAt  *time.Time
 	CreatedAt time.Time
 }
@@ -167,7 +168,7 @@ type File struct {
 	FieldID      uuid.UUID  `gorm:"type:uuid;not null;index;column:field_uuid"`
 	SubmissionID *uuid.UUID `gorm:"type:uuid;index;column:submission_uuid"`
 	UploadedByID uuid.UUID  `gorm:"type:uuid;not null;index;column:uploaded_by_uuid"`
-	ObjectKey    string     `gorm:"size:512;not null"`
+	ObjectKey    string     `gorm:"size:512;not null;index:idx_files_live_object_key,where:status <> 'trashed'"`
 	OriginalName string     `gorm:"size:255;not null"`
 	MimeType     string     `gorm:"size:120;not null"`
 	SizeBytes    int64      `gorm:"not null;check:chk_files_size,size_bytes BETWEEN 1 AND 52428800"`
@@ -178,6 +179,15 @@ type File struct {
 	Topic      Topic      `gorm:"foreignKey:TopicID;references:ID;constraint:OnDelete:CASCADE"`
 	Field      TopicField `gorm:"foreignKey:FieldID;references:ID;constraint:OnDelete:CASCADE"`
 	UploadedBy User       `gorm:"foreignKey:UploadedByID;references:ID;constraint:OnDelete:RESTRICT"`
+}
+
+// StorageDeletion survives removal of the file metadata and also covers avatars.
+type StorageDeletion struct {
+	IDModel
+	ObjectKey   string    `gorm:"not null;uniqueIndex;check:object_key <> ''" json:"-"`
+	Attempts    int       `gorm:"not null;default:0"`
+	NextRetryAt time.Time `gorm:"not null;default:CURRENT_TIMESTAMP;index"`
+	CreatedAt   time.Time `gorm:"not null"`
 }
 
 // Session การเข้าสู่ระบบ 1 ครั้ง — cookie เก็บ token, ตารางเก็บแค่ hash

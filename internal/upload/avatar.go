@@ -8,10 +8,9 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"io"
-	"log"
-	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/auth"
+	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
 	"github.com/google/uuid"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -30,7 +29,7 @@ var (
 
 type avatarAccounts interface {
 	AvatarKey(context.Context, auth.Profile, uuid.UUID) (string, error)
-	SwapAvatar(context.Context, string, string) (auth.Profile, string, error)
+	SwapAvatar(context.Context, string, string, storagecleanup.Remover) (auth.Profile, error)
 }
 
 type AvatarService struct {
@@ -92,27 +91,11 @@ func (s *AvatarService) Upload(ctx context.Context, token string, file io.Reader
 	if err != nil {
 		return auth.Profile{}, err
 	}
-	return s.replace(ctx, token, key)
+	return s.accounts.SwapAvatar(ctx, token, key, s.store)
 }
 
 func (s *AvatarService) Delete(ctx context.Context, token string) (auth.Profile, error) {
-	return s.replace(ctx, token, "")
-}
-
-func (s *AvatarService) replace(ctx context.Context, token, key string) (auth.Profile, error) {
-	profile, obsolete, err := s.accounts.SwapAvatar(ctx, token, key)
-	if err != nil {
-		// A failed transaction leaves the original avatar in use.
-		obsolete = key
-	}
-	if obsolete != "" {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if cleanupErr := s.store.Trash(cleanup, obsolete); cleanupErr != nil {
-			log.Printf("remove unused avatar: %v", cleanupErr)
-		}
-	}
-	return profile, err
+	return s.accounts.SwapAvatar(ctx, token, "", s.store)
 }
 
 func (s *AvatarService) Open(ctx context.Context, profile auth.Profile, userID uuid.UUID) (io.ReadCloser, error) {

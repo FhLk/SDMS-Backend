@@ -161,8 +161,8 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 		AssigneeIDs: &ineligibleAssignees,
 	})
 	var assigneeValidationErr *admin.ValidationError
-	if !errors.As(err, &assigneeValidationErr) || assigneeValidationErr.Field != "assignee_uuids[0]" {
-		t.Fatalf("ineligible assignee error = %v, want assignee_uuids[0] ValidationError", err)
+	if !errors.As(err, &assigneeValidationErr) || assigneeValidationErr.Field != "assignee_ids[0]" {
+		t.Fatalf("ineligible assignee error = %v, want assignee_ids[0] ValidationError", err)
 	}
 	assertTopicRelatedCount(t, tx, &model.Topic{}, "title = ?", 0, ineligibleTitle)
 

@@ -13,19 +13,20 @@ import (
 
 func main() {
 	personalOnly := flag.Bool("personal-only", false, "Add private drafts and notifications to an existing database")
-	linkFieldsOnly := flag.Bool("link-fields-only", false, "Enable external link fields in an existing database")
+	fieldTypesOnly := flag.Bool("field-types-only", false, "Enable all supported topic field types in an existing database")
+	flag.BoolVar(fieldTypesOnly, "link-fields-only", false, "Alias for -field-types-only")
 	permissionsOnly := flag.Bool("permissions-only", false, "Grant required private API privileges without changing schema or data")
 	runtimeRole := flag.String("runtime-role", "", "Existing private database role used by the running API")
 	flag.Parse()
 	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
 	narrowModes := 0
-	for _, enabled := range []bool{*personalOnly, *linkFieldsOnly, *permissionsOnly} {
+	for _, enabled := range []bool{*personalOnly, *fieldTypesOnly, *permissionsOnly} {
 		if enabled {
 			narrowModes++
 		}
 	}
 	if narrowModes > 1 {
-		log.Fatal("choose only one of -personal-only, -link-fields-only or -permissions-only")
+		log.Fatal("choose only one of -personal-only, -field-types-only or -permissions-only")
 	}
 	if *permissionsOnly && *runtimeRole == "" {
 		log.Fatal("-permissions-only requires -runtime-role")
@@ -61,8 +62,8 @@ func main() {
 	if *personalOnly {
 		migrate = func() error { return migration.PersonalWorkspace(db) }
 	}
-	if *linkFieldsOnly {
-		migrate = func() error { return migration.LinkFields(db) }
+	if *fieldTypesOnly {
+		migrate = func() error { return migration.TopicFieldTypes(db) }
 	}
 	if *permissionsOnly {
 		migrate = func() error { return nil }

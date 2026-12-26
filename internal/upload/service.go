@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -61,7 +62,7 @@ func NewService(db *gorm.DB, store ObjectStore, stagedTTL time.Duration) *Servic
 }
 
 // Upload ตรวจสิทธิ์และปลายทางก่อนส่ง stream ไป storage จากนั้นบันทึก metadata แบบ staged.
-// ถ้าฐานข้อมูลบันทึกไม่สำเร็จ จะ trash object ที่สร้างแล้วเพื่อไม่ทิ้งไฟล์กำพร้า.
+// เมื่อปฏิเสธไฟล์ก่อน commit จะนำ object ใหม่เข้าคิวลบแยกจาก transaction ที่ล้มเหลว.
 func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, error) {
 	input.OriginalName = cleanOriginalName(input.OriginalName)
 	input.MimeType = strings.TrimSpace(input.MimeType)
@@ -112,7 +113,7 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, er
 		Status:       model.FileStaged,
 	}
 	// ตรวจสถานะซ้ำใน transaction ป้องกันหัวข้อปิดหรือ field ถูกซ่อนระหว่าง upload ไป storage.
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = storagecleanup.Transaction(ctx, s.db, s.store, objectKey, func(tx *gorm.DB, _ storagecleanup.Enqueue) error {
 		if err := validateTarget(tx, input.TopicID, input.FieldID, input.UploadedByID, true); err != nil {
 			return err
 		}
@@ -122,7 +123,7 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (model.File, er
 		return nil
 	})
 	if err != nil {
-		return model.File{}, s.trashAfterRejectedUpload(ctx, objectKey, err)
+		return model.File{}, err
 	}
 	return result, nil
 }
@@ -132,7 +133,7 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 	if fileID == uuid.Nil || userID == uuid.Nil {
 		return ErrInvalidUpload
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return storagecleanup.Transaction(ctx, s.db, s.store, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 		var file model.File
 		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", fileID).Limit(1).Find(&file)
 		if query.Error != nil {
@@ -157,7 +158,7 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 			if reserved > 0 {
 				return ErrFileInDraft
 			}
-			if err := s.store.Trash(ctx, file.ObjectKey); err != nil {
+			if err := enqueue(file.ObjectKey); err != nil {
 				return err
 			}
 			if err := tx.Model(&file).Update("status", model.FileTrashed).Error; err != nil {
@@ -170,7 +171,12 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 	})
 }
 
-// CleanupExpired trash ไฟล์ staged ที่ไม่ได้ผูกกับ submission ภายใน TTL.
+// CleanupDeletions resumes committed deletions after outages or restarts.
+func (s *Service) CleanupDeletions(ctx context.Context) (int, error) {
+	return storagecleanup.Drain(ctx, s.db, s.store, cleanupBatchLimit)
+}
+
+// CleanupExpired marks expired, unreserved uploads and queues their objects.
 // จำกัดจำนวนต่อรอบเพื่อไม่ให้ process cleanup ยึด connection เป็นเวลานานเกินไป.
 func (s *Service) CleanupExpired(ctx context.Context) (int, error) {
 	cutoff := s.now().UTC().Add(-s.stagedTTL)
@@ -190,7 +196,7 @@ func (s *Service) CleanupExpired(ctx context.Context) (int, error) {
 
 func (s *Service) cleanupOne(ctx context.Context, cutoff time.Time) (bool, error) {
 	found := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := storagecleanup.Transaction(ctx, s.db, nil, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 		var file model.File
 		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ? AND created_at < ?", model.FileStaged, cutoff).
@@ -202,14 +208,19 @@ func (s *Service) cleanupOne(ctx context.Context, cutoff time.Time) (bool, error
 		if query.RowsAffected == 0 {
 			return nil
 		}
+		// A draft may have committed after the candidate query took its
+		// snapshot but before we locked the file. Recheck under that lock.
+		update := tx.Model(&file).
+			Where("NOT EXISTS (SELECT 1 FROM draft_files WHERE file_uuid = ?)", file.ID).
+			Update("status", model.FileTrashed)
+		if update.Error != nil {
+			return fmt.Errorf("mark expired upload trashed: %w", update.Error)
+		}
+		if update.RowsAffected == 0 {
+			return nil
+		}
 		found = true
-		if err := s.store.Trash(ctx, file.ObjectKey); err != nil {
-			return err
-		}
-		if err := tx.Model(&file).Update("status", model.FileTrashed).Error; err != nil {
-			return fmt.Errorf("mark expired upload trashed: %w", err)
-		}
-		return nil
+		return enqueue(file.ObjectKey)
 	})
 	return found, err
 }
@@ -293,13 +304,6 @@ func (s *Service) ensureFolderHierarchy(ctx context.Context, target *uploadTarge
 	}
 	// ใช้ UUID เป็น prefix ของหัวข้อเพื่อให้คงที่แม้เปลี่ยนชื่อ และไม่ชนกับหัวข้อชื่อซ้ำ.
 	return s.store.EnsureFolder(ctx, divisionID, target.topic.ID.String())
-}
-
-func (s *Service) trashAfterRejectedUpload(ctx context.Context, objectID string, cause error) error {
-	if trashErr := s.store.Trash(ctx, objectID); trashErr != nil {
-		return errors.Join(cause, trashErr)
-	}
-	return cause
 }
 
 func validateUploadInput(input UploadInput) error {

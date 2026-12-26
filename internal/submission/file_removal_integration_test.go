@@ -58,6 +58,33 @@ func TestRemovedFilesStayRemovedAfterReloadPostgreSQL(t *testing.T) {
 				t.Fatal(err)
 			}
 			input.Values[fieldID.String()] = marshalNormalized([]string{files[1].ID.String()})
+			if empty == "[]" {
+				// Fail the metadata update after the delete was queued. Neither
+				// the job nor the edited answer should survive the rollback.
+				if err := db.Exec("ALTER TABLE files ADD CONSTRAINT reject_removal CHECK (status <> 'trashed') NOT VALID").Error; err != nil {
+					t.Fatal(err)
+				}
+				if _, err := service.Upsert(ctx, input); err == nil {
+					t.Fatal("expected file status update failure")
+				}
+				if err := db.Exec("ALTER TABLE files DROP CONSTRAINT reject_removal").Error; err != nil {
+					t.Fatal(err)
+				}
+				if n, err := uploads.CleanupDeletions(ctx); err != nil || n != 0 {
+					t.Fatalf("rollback leaked a deletion: %d, %v", n, err)
+				}
+				reloaded, err := service.GetMine(ctx, work.ID, user.ID)
+				if err != nil || len(reloaded.Files) != 2 || string(reloaded.Submission.Values) != string(first.Submission.Values) {
+					t.Fatalf("rollback changed the submission: %+v, %v", reloaded, err)
+				}
+				for _, file := range files {
+					content, err := store.Open(ctx, file.ObjectKey)
+					if err != nil {
+						t.Fatalf("rollback lost the original object: %v", err)
+					}
+					content.Close()
+				}
+			}
 			if _, err := service.Upsert(ctx, input); err != nil {
 				t.Fatal(err)
 			}

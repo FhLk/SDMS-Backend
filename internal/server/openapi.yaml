@@ -303,7 +303,7 @@ paths:
                 values:
                   type: object
                   additionalProperties: true
-                  description: Same field values and validation as submissions, with required fields allowed to be absent. Link fields accept HTTP/HTTPS URL strings up to 2048 characters and do not upload files.
+                  description: Same field values and validation as submissions, with required fields allowed to be absent. A multichoice field accepts an array of distinct option strings. An empty array clears the selection. Link fields accept HTTP/HTTPS URL strings up to 2048 characters and do not upload files.
                 revision: {type: integer, format: int64, minimum: 0}
       responses:
         '200':
@@ -1831,8 +1831,8 @@ components:
         position: {type: integer, format: int32}
         type:
           type: string
-          enum: [text, para, num, date, choice, file, link]
-          description: Link fields store one absolute HTTP/HTTPS URL string (up to 2048 characters) in values, without uploading a file. External sharing permissions are managed at the source.
+          enum: [text, para, num, date, choice, multichoice, file, link]
+          description: A choice answer is a single option string. A multichoice answer is an array of distinct option strings. Link fields store one absolute HTTP/HTTPS URL string (up to 2048 characters) in values, without uploading a file. External sharing permissions are managed at the source.
         label: {type: string}
         required: {type: boolean}
         options:
@@ -1878,13 +1878,16 @@ components:
         position: {type: integer, format: int32}
         type:
           type: string
-          enum: [text, para, num, date, choice, file, link]
-          description: Link fields store one absolute HTTP/HTTPS URL string (up to 2048 characters), with no credentials, internal whitespace, control characters, or backslashes. Non-choice fields must not supply options.
+          enum: [text, para, num, date, choice, multichoice, file, link]
+          description: Use choice for a single selection or multichoice for one or more selections. Link fields store one absolute HTTP/HTTPS URL string (up to 2048 characters), with no credentials, internal whitespace, control characters, or backslashes.
         label: {type: string}
         required: {type: boolean, default: true}
         options:
           type: array
-          items: {type: string}
+          description: Both choice and multichoice require 2 to 100 nonblank options, unique after trimming and ignoring case. Omit options or send an empty array for other types.
+          maxItems: 100
+          uniqueItems: true
+          items: {type: string, maxLength: 120}
     CreateTopicRequest:
       type: object
       required: [division_id, title, due_date, fields]
@@ -2000,9 +2003,17 @@ components:
       properties:
         values:
           type: object
-          description: Object keyed by topic field UUID. File fields contain arrays of upload UUIDs. Link fields contain one absolute HTTP/HTTPS URL string up to 2048 characters; surrounding whitespace is trimmed. Credentials, internal whitespace, control characters, and backslashes are rejected. Query strings and fragments are preserved. Links are not fetched, uploaded, checked for availability, or included in file ZIP exports; sharing permissions must be set at the external source.
+          description: >-
+            Object keyed by topic field UUID. A choice field takes one option string.
+            A multichoice field takes an array of distinct strings matching options exactly after trimming.
+            An empty array counts as unanswered. Required multichoice fields need at least one selection on submission.
+            File fields contain arrays of upload UUIDs. Link fields contain one absolute HTTP/HTTPS URL string up to 2048 characters.
+            Surrounding whitespace is trimmed. Credentials, internal whitespace, control characters, and backslashes are rejected.
+            Query strings and fragments are preserved. Links are not fetched, uploaded, checked for availability, or included in file ZIP exports.
+            Sharing permissions must be set at the external source.
           example:
             0199d16f-4f09-7c20-8cc7-e8c3363ea1b6: https://drive.google.com/file/d/example/view?usp=sharing
+            0199d16f-4f09-7c20-8cc7-e8c3363ea1b7: ["ม.1", "ม.2"]
           additionalProperties: true
     PendingTopic:
       type: object

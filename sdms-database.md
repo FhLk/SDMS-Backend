@@ -9,7 +9,7 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 | ใช้กับ issue | BE-02 สร้างตาราง + ข้อมูลเริ่มต้น |
 | ต้นแบบอ้างอิง | [SDMS Web App](https://claude.ai/artifact/6j9Vof6oUJjZNQWMWueyp2) |
 
-**13** ตาราง · **6** ชนิดช่องในฟอร์ม
+**14** ตาราง · **7** ชนิดช่องในฟอร์ม
 
 > initializer สร้าง schema จาก GORM models บนฐานข้อมูลว่างและรันซ้ำได้โดยไม่สร้างข้อมูลตั้งต้นซ้ำ
 
@@ -40,7 +40,7 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 
 ฐานข้อมูลเดิมเพิ่มเฉพาะสามตารางด้วย `go run ./cmd/migrate -personal-only` ตารางส่วนตัวเพิกถอนสิทธิ์ของ PUBLIC และ Supabase anon/authenticated เพื่อให้เข้าผ่าน API ที่ตรวจ session ของแอป runtime role ที่แยกจากเจ้าของต้องได้รับสิทธิ์ CRUD โดยผู้ดูแลฐานข้อมูล
 
-ใช้ `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` เพื่อให้ runtime role ที่ระบุมี USAGE ของ schema และ CRUD ของ 12 ตารางแอป ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT คำสั่งทำใน transaction และไม่ให้สิทธิ์กับตารางอื่น เช่นตาราง legacy หรือ PUBLIC/anon/authenticated ใช้ migration connection ที่เป็นเจ้าของตาราง/มีสิทธิ์ GRANT; ส่ง `-runtime-role` ร่วมกับ migration ปกติได้เพื่ออัปเดตสิทธิ์หลังสร้างตารางใหม่
+ใช้ `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` เพื่อให้ runtime role ที่ระบุมี USAGE ของ schema และ CRUD ของ 13 ตารางแอป ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT คำสั่งทำใน transaction และไม่ให้สิทธิ์กับตารางอื่น เช่นตาราง legacy หรือ PUBLIC/anon/authenticated ใช้ migration connection ที่เป็นเจ้าของตารางหรือมีสิทธิ์ GRANT และส่ง `-runtime-role` ร่วมกับ migration ปกติได้เพื่ออัปเดตสิทธิ์หลังสร้างตารางใหม่
 
 ## 2. ER diagram
 
@@ -146,7 +146,7 @@ erDiagram
 | ปีการศึกษาปัจจุบันมีได้ปีเดียว | `uq_academic_years_current` | `23505` → 409 |
 | 1 คนเป็นหัวหน้าได้ฝ่ายเดียว | `idx_divisions_head_user_uuid` | `23505` → 409 |
 | ลบหัวข้อที่มีคำตอบแล้วไม่ได้ | `fk_submissions_topic` (RESTRICT) | `23503` → 409 |
-| ชนิดช่องต้องเป็น 1 ใน 7 ชนิด | `chk_topic_fields_type` | `23514` → 400 |
+| ชนิดช่องต้องเป็น 1 ใน 8 ชนิด | `chk_topic_fields_type` | `23514` → 400 |
 | ไฟล์ขนาด 1 ไบต์ ถึง 50 MB | `chk_files_size` | `23514` → 413 |
 | ชื่อผู้ใช้ตามรูปแบบ | `chk_accounts_username` | `23514` → 400 |
 
@@ -312,10 +312,10 @@ erDiagram
 | `uuid` | uuid | – | UUIDv7 | รหัสช่อง ใช้เป็น key ใน submissions.values |
 | `topic_uuid` | uuid | – | – | → topics.uuid |
 | `position` | smallint | – | – | ลำดับในฟอร์ม เริ่มที่ 1 |
-| `type` | varchar(10) | – | – | text · para · num · date · choice · file · link |
+| `type` | text | – | – | text · para · num · date · choice · multichoice · file · link |
 | `label` | varchar(120) | – | – | ชื่อช่อง เช่น จำนวนชั่วโมง |
 | `required` | boolean | – | `true` | ต้องกรอก |
-| `options` | jsonb | – | `'[]'` | ตัวเลือก (เฉพาะ choice) อย่างน้อย 2 ข้อ |
+| `options` | jsonb | – | `'[]'` | ตัวเลือก 2–100 ข้อ เฉพาะ choice และ multichoice |
 | `hidden_at` | timestamptz | ✓ | – | ถูกลบหลังมีคำตอบแล้ว = ซ่อน ไม่ลบจริง |
 | `created_at` | timestamptz | ✓ | – |  |
 
@@ -323,8 +323,8 @@ erDiagram
 
 - PK uuid
 - FK topic_uuid → topics ON DELETE CASCADE
-- CHECK type IN (7 ชนิด)
-- `link` เก็บ URL เป็น JSON string ใน `submissions.values` หรือ `submission_drafts.values` โดยไม่มีแถวใน `files`/`draft_files` และไม่คัดลอกไฟล์เข้า R2 ฐานข้อมูลเดิมขยาย CHECK ด้วย `go run ./cmd/migrate -link-fields-only` (รันซ้ำได้และไม่แก้ข้อมูลคำตอบ)
+- ฐานข้อมูลเดิมใช้ `go run ./cmd/migrate -field-types-only` เพื่อเปลี่ยน `type` จาก `varchar(10)` เป็น `text` และปรับ CHECK ให้รองรับทั้ง 8 ชนิด รันซ้ำได้และไม่แก้ข้อมูลคำตอบ
+- `link` เก็บ URL เป็น JSON string ใน `submissions.values` หรือ `submission_drafts.values` โดยไม่มีแถวใน `files`/`draft_files` และไม่คัดลอกไฟล์เข้า R2
 - INDEX topic_uuid
 
 **หมายเหตุ**
@@ -409,8 +409,20 @@ erDiagram
 
 **หมายเหตุ**
 
-- ไฟล์ staged ที่อายุเกิน 24 ชั่วโมง → ลบ object จาก storage แล้วตั้ง status = trashed
-- เอาไฟล์ออกระหว่างแก้คำตอบ → status = trashed (ไม่ลบแถว)
+- ไฟล์ staged ที่เกิน TTL (ค่าเริ่มต้น 24 ชั่วโมง) และไม่มีร่างจองไว้ หรือไฟล์ที่ถอดออกจากคำตอบ จะเปลี่ยนเป็น `trashed` และเข้าคิวลบใน transaction เดียวกัน
+- หลัง commit API จะไม่แสดงไฟล์นั้น แม้ยังลบ object จาก storage ไม่สำเร็จ
+
+#### ตาราง `storage_deletions`
+
+| คอลัมน์ | ความหมาย |
+| --- | --- |
+| `uuid` | UUIDv7 ประจำรายการ |
+| `object_key` | key ภายใน storage ห้ามว่างและห้ามซ้ำ ใช้ร่วมกันได้ทั้งไฟล์และรูปโปรไฟล์ |
+| `attempts` | จำนวนครั้งที่ worker รับงาน เริ่มที่ 0 |
+| `next_retry_at` | เวลาที่รับงานได้ครั้งถัดไป มีดัชนีสำหรับค้นงานที่ถึงกำหนด |
+| `created_at` | เวลาที่สร้างรายการ |
+
+ตารางนี้ไม่มี FK ไปยังไฟล์หรือบัญชี เพื่อให้รายการรอลบยังอยู่ได้หลังลบข้อมูลต้นทาง worker ใช้ `FOR UPDATE SKIP LOCKED` และเลื่อน `next_retry_at` ออกไปหนึ่งนาทีก่อนเรียก storage โดยปล่อยล็อกฐานข้อมูลก่อนเริ่มลบจริง ตรวจการใช้งานผ่านดัชนีเฉพาะแถวที่ยังใช้งานของ `files.object_key` และ `accounts.avatar_key` หากลบสำเร็จหรือไฟล์ไม่มีอยู่แล้วจึงลบรายการออกจากคิว
 
 #### โครงสร้าง object key ใน R2
 
@@ -422,7 +434,7 @@ erDiagram
 
 ### topic_fields.options
 
-ใช้เฉพาะช่องชนิด `choice` เป็น array ของข้อความ ช่องชนิดอื่นเป็น `[]`
+ช่อง `choice` และ `multichoice` เก็บตัวเลือกเป็น array ของข้อความ ช่องชนิดอื่นเป็น `[]`
 
 ```json
 ["ม.1", "ม.2", "ม.3"]
@@ -438,6 +450,7 @@ object ที่ key คือ `topic_fields.uuid` (เป็นข้อคว�
   "0199d16f-4f09-7c20-8cc7-e8c3363ea1b1": "2026-09-20",
   "0199d16f-4f09-7c20-8cc7-e8c3363ea1b2": 12,
   "0199d16f-4f09-7c20-8cc7-e8c3363ea1b3": "ม.2",
+  "0199d16f-4f09-7c20-8cc7-e8c3363ea1b7": ["ม.1", "ม.2"],
   "0199d16f-4f09-7c20-8cc7-e8c3363ea1b4": ["0199d16f-4f09-7c20-8cc7-e8c3363ea1b5"]
 }
 ```
@@ -449,6 +462,7 @@ object ที่ key คือ `topic_fields.uuid` (เป็นข้อคว�
 | `num` ตัวเลข | number | เป็นตัวเลข รับทศนิยม |
 | `date` วันที่ | string `"YYYY-MM-DD"` (ค.ศ.) | เป็นวันที่ที่มีจริง |
 | `choice` ตัวเลือก | string | ต้องอยู่ใน `options` |
+| `multichoice` เลือกได้หลายข้อ | array ของ string | ค่าต้องไม่ซ้ำและอยู่ใน `options` ช่องบังคับต้องเลือกอย่างน้อย 1 ข้อเมื่อส่งจริง |
 | `file` ไฟล์ | array ของ `files.uuid` | อย่างน้อย 1 ไฟล์ถ้าต้องกรอก · ไฟล์ต้องเป็นของคนส่ง หัวข้อเดียวกัน ช่องเดียวกัน |
 
 ## 6. ค่าที่คำนวณ ไม่ได้เก็บ
@@ -540,7 +554,8 @@ const (
 	FieldPara   = "para"   // ข้อความยาว
 	FieldNum    = "num"    // ตัวเลข
 	FieldDate   = "date"   // วันที่
-	FieldChoice = "choice" // ตัวเลือก
+	FieldChoice = "choice" // เลือกข้อเดียว
+	FieldMultiChoice = "multichoice" // เลือกได้หลายข้อ
 	FieldFile   = "file"   // ไฟล์
 	FieldLink   = "link"   // ลิงก์ภายนอก
 )
@@ -549,7 +564,7 @@ const (
 const (
 	FileStaged   = "staged"   // อัปโหลดแล้ว ยังไม่ได้ผูกกับคำตอบ
 	FileAttached = "attached" // ผูกกับคำตอบแล้ว
-	FileTrashed  = "trashed"  // ถูกเอาออกและลบ object จาก storage แล้ว
+	FileTrashed  = "trashed"  // เอาออกแล้ว อาจอยู่ระหว่างรอลบ object จาก storage
 )
 
 // User บุคลากร 1 คน — ไม่ลบจริง ใช้ DeactivatedAt แทน
@@ -628,10 +643,10 @@ type TopicField struct {
 	ID        uint64         `gorm:"primaryKey"`
 	TopicID   uint64         `gorm:"not null;index"`
 	Position  int16          `gorm:"not null"`
-	Type      string         `gorm:"size:10;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','file','link')"`
+	Type      string         `gorm:"type:text;not null;check:chk_topic_fields_type,type IN ('text','para','num','date','choice','multichoice','file','link')"`
 	Label     string         `gorm:"size:120;not null"`
 	Required  bool           `gorm:"not null;default:true"`
-	Options   datatypes.JSON `gorm:"type:jsonb;not null;default:'[]'"` // เฉพาะ choice: ["ม.1","ม.2"]
+	Options   datatypes.JSON `gorm:"type:jsonb;not null;default:'[]'"` // choice และ multichoice เช่น ["ม.1","ม.2"]
 	HiddenAt  *time.Time
 	CreatedAt time.Time
 }
@@ -719,7 +734,7 @@ func Migrate(db *gorm.DB) error {
 
 | Issue | ปรับ |
 | --- | --- |
-| BE-02 | รายการตารางเพิ่ม `topic_assignees`, `sessions`, `audit_logs`, `submission_drafts`, `draft_files`, `notifications` และเลิกใช้ `user_divisions` (รวม 13 ตาราง) |
+| BE-02 | รายการตารางเพิ่ม `topic_assignees`, `sessions`, `audit_logs`, `submission_drafts`, `draft_files`, `notifications`, `storage_deletions` และเลิกใช้ `user_divisions` (รวม 14 ตาราง) |
 | BE-05 | ปิดใช้งานหรือตั้งรหัสใหม่ → ลบแถวใน `sessions` ของคนนั้น · แนะนำให้ลบออกจาก `topic_assignees` ของหัวข้อที่ยังเปิดและยังไม่ส่ง |
 | BE-08 | สร้างหัวข้อ + ช่อง + `topic_assignees` ใน transaction เดียว |
 | BE-10, BE-13, BE-15 | y และแถวในตารางคำตอบนับจาก snapshot ใน `topic_assignees` |

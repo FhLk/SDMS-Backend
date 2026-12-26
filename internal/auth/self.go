@@ -10,6 +10,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -86,8 +87,7 @@ func (s *Service) UpdateProfile(ctx context.Context, token string, input UpdateP
 	if len(updates) == 0 {
 		return Profile{}, &ValidationError{Message: "at least one of prefix, first_name, or last_name is required"}
 	}
-	profile, _, err := s.updateProfile(ctx, token, updates, changed)
-	return profile, err
+	return s.updateProfile(ctx, token, updates, changed, nil)
 }
 
 // AvatarKey follows the active directory scope, including inactive accounts
@@ -108,21 +108,25 @@ func (s *Service) AvatarKey(ctx context.Context, viewer Profile, userID uuid.UUI
 	return user.AvatarKey, err
 }
 
-// SwapAvatar accepts only a storage-generated key. Return the previous key
-// from the locked account so concurrent replacements clean up the right file.
-func (s *Service) SwapAvatar(ctx context.Context, token, key string) (Profile, string, error) {
-	return s.updateProfile(ctx, token, map[string]any{"avatar_key": key}, []string{"avatar"})
+// SwapAvatar accepts only a fresh storage-generated key, or "" for removal.
+func (s *Service) SwapAvatar(ctx context.Context, token, key string, store storagecleanup.Remover) (Profile, error) {
+	return s.updateProfile(ctx, token, map[string]any{"avatar_key": key}, []string{"avatar"}, store)
 }
 
-func (s *Service) updateProfile(ctx context.Context, token string, updates map[string]any, changed []string) (Profile, string, error) {
+func (s *Service) updateProfile(ctx context.Context, token string, updates map[string]any, changed []string, store storagecleanup.Remover) (Profile, error) {
 	var result Profile
-	var previousKey string
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	key, swap := updates["avatar_key"].(string)
+	err := storagecleanup.Transaction(ctx, s.db, store, key, func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 		user, err := lockSessionUser(tx, token, s.now())
 		if err != nil {
 			return err
 		}
-		previousKey = user.AvatarKey
+		// Read the previous key under the account lock, including for DELETE.
+		if swap && user.AvatarKey != "" && user.AvatarKey != key {
+			if err := enqueue(user.AvatarKey); err != nil {
+				return err
+			}
+		}
 		tx = tx.WithContext(audit.WithActor(ctx, user.ID, user.DisplayName()))
 		if err := tx.Model(&model.User{}).Where("uuid = ?", user.ID).Updates(updates).Error; err != nil {
 			return err
@@ -135,7 +139,7 @@ func (s *Service) updateProfile(ctx context.Context, token string, updates map[s
 		result, err = loader.CurrentUser(ctx, token)
 		return err
 	})
-	return result, previousKey, err
+	return result, err
 }
 
 // Changing a password revokes every session, including the current one.

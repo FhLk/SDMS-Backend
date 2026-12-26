@@ -16,6 +16,7 @@ func TestValidateUpdateInputAcceptsPartialMetadataAndFullForm(t *testing.T) {
 	fields := []UpdateFieldInput{
 		{ID: fieldID, Type: " TEXT ", Label: " ชื่อกิจกรรม "},
 		{Type: model.FieldChoice, Label: "ระดับชั้น", Options: []string{" ม.1 ", "ม.2"}},
+		{Type: model.FieldMultiChoice, Label: "วิชา", Options: []string{"ไทย", "อังกฤษ"}},
 	}
 	input := normalizeUpdateInput(UpdateInput{Title: &title, DueDate: &dueDate, Fields: &fields})
 
@@ -61,6 +62,13 @@ func TestValidateUpdateInputReportsExactFieldPath(t *testing.T) {
 				{ID: validFieldID, Position: 2, Type: model.FieldText, Label: "สอง"},
 			})},
 			wantField: "fields[1].field_id",
+		},
+		{
+			name: "multichoice has one option",
+			input: UpdateInput{Fields: updateFieldsPointer([]UpdateFieldInput{
+				{Position: 1, Type: model.FieldMultiChoice, Label: "วิชา", Options: []string{"ไทย"}},
+			})},
+			wantField: "fields[0].options",
 		},
 		{
 			name: "choice has one option",

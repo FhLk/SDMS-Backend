@@ -33,7 +33,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	if err := db.Order("sort_order").Find(&divisions).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&divisions[0]).Update("head_user_id", user.ID).Error; err != nil {
+	if err := db.Model(&divisions[0]).Update("head_user_uuid", user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	authentication := auth.New(db, time.Hour)
@@ -120,7 +120,7 @@ func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	call("/api/divisions/missing/reports", login.Token, 404)
 
 	// The same cookie loses head access immediately after reassignment.
-	if err := db.Model(&divisions[0]).Update("head_user_id", nil).Error; err != nil {
+	if err := db.Model(&divisions[0]).Update("head_user_uuid", nil).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{"/dashboard", "/audit-logs", "/reports", "/reports/export?format=xlsx", "/reports/export?format=pdf"} {

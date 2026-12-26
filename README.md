@@ -59,7 +59,7 @@ Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับร
 
 ### BE-02 · สร้างตารางฐานข้อมูล + ข้อมูลเริ่มต้น
 
-13 ตาราง: accounts, divisions, academic_years, topics, topic_fields, topic_assignees, submissions, files, sessions, audit_logs, submission_drafts, draft_files, notifications
+ระบบใช้ 14 ตาราง ได้แก่ accounts, divisions, academic_years, topics, topic_fields, topic_assignees, submissions, files, sessions, audit_logs, submission_drafts, draft_files, notifications และ storage_deletions
 
 ต้องทำก่อน: BE-01
 
@@ -90,7 +90,7 @@ go run ./cmd/migrate -runtime-role sdms_app
 go run ./cmd/migrate -permissions-only -runtime-role sdms_app
 ```
 
-คำสั่งนี้ให้ USAGE ของ schema และ CRUD เฉพาะ 12 ตารางที่ API ใช้ ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT ไม่แก้ schema หรือข้อมูล และไม่ให้สิทธิ์กับ PUBLIC, Supabase `anon`/`authenticated` หรือตารางอื่นใน schema ใช้ `-runtime-role` ร่วมกับ `-personal-only` หรือ `-link-fields-only` ได้ ควรรันหลัง migration ทุกครั้งที่เพิ่มตารางเพื่อให้ role ที่ API ใช้จริงเข้าถึงตารางใหม่ได้
+คำสั่งนี้ให้ USAGE ของ schema และ CRUD เฉพาะ 13 ตารางที่ API ใช้ ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT ไม่แก้ schema หรือข้อมูล และไม่ให้สิทธิ์กับ PUBLIC, Supabase `anon`/`authenticated` หรือตารางอื่นใน schema ควรรันหลัง migration ทุกครั้งที่เพิ่มตารางเพื่อให้ role ที่ API ใช้จริงเข้าถึงตารางใหม่ได้
 
 เครื่องมือ [scripts/audit-api.mjs](scripts/audit-api.mjs) ตรวจ operation/บทบาทจาก OpenAPI ด้วย HTTP จริง และ [cmd/audit-fixtures](cmd/audit-fixtures/main.go) เตรียม/ล้าง fixtures ที่มี run ID โดยไม่เก็บรหัสผ่านในรายงาน ดูผลตรวจ production และฐานข้อมูลแยกที่ [รายงานตรวจ API](reports/api-audit-2026-12-10.md)
 
@@ -260,16 +260,17 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 
 - [x] สร้างได้เฉพาะหัวหน้าฝ่ายนั้นกับแอดมิน
 - [x] รับชื่อหัวข้อ กำหนดส่ง ลับ/ไม่ลับ และรายการช่อง (ชนิด ชื่อ ต้องกรอกหรือไม่ ตัวเลือก ลำดับ)
-- [x] ช่องมี 7 ชนิด: ข้อความ ข้อความยาว ตัวเลข วันที่ ตัวเลือก ไฟล์ ลิงก์
+- [x] รองรับช่อง 8 ชนิด ได้แก่ ข้อความ ข้อความยาว ตัวเลข วันที่ เลือกข้อเดียว เลือกได้หลายข้อ ไฟล์ และลิงก์
 - [x] หัวข้อผูกกับปีการศึกษาปัจจุบันอัตโนมัติ
 - [x] ชื่อว่าง หรือช่องตัวเลือกมีน้อยกว่า 2 ข้อ → 400 บอกว่าช่องไหนผิด
 
 **Request fields**
 
 - ส่ง JSON ที่มี `division_id`, `title`, `due_date` รูปแบบ `YYYY-MM-DD`, `is_secret`, `fields` และส่ง `assignee_ids` เป็น UUID ของผู้ต้องส่งที่เลือกได้
-- แต่ละช่องรับ `type` (`text`, `para`, `num`, `date`, `choice`, `file`, `link`), `label`, `required`, `options` และ `position`; หากไม่ส่ง `required` จะใช้ `true`
-- ช่อง `link` รับ URL ของ Google Drive หรือแหล่ง HTTP/HTTPS อื่นเป็น string ในคำตอบและร่าง ไม่เกิน 2,048 ตัวอักษร บันทึกเฉพาะ URL จึงไม่ใช้ R2 สำหรับไฟล์นั้น ผู้ส่งต้องตั้งสิทธิ์แชร์ที่ต้นทางเอง และไฟล์ภายนอกไม่รวมใน ZIP ฐานข้อมูลเดิมรัน `go run ./cmd/migrate -link-fields-only` ก่อนใช้ (ฐานข้อมูลว่างใช้ migration ปกติ)
-- ช่อง `choice` ต้องมี `options` ที่ไม่ซ้ำอย่างน้อย 2 ค่า ส่วนช่องชนิดอื่นห้ามมีตัวเลือก
+- แต่ละช่องรับ `type` (`text`, `para`, `num`, `date`, `choice`, `multichoice`, `file`, `link`), `label`, `required`, `options` และ `position` หากไม่ส่ง `required` จะใช้ `true`
+- ช่อง `link` รับ URL ของ Google Drive หรือแหล่ง HTTP/HTTPS อื่นเป็น string ในคำตอบและร่าง ไม่เกิน 2,048 ตัวอักษร บันทึกเฉพาะ URL จึงไม่ใช้ R2 สำหรับไฟล์นั้น ผู้ส่งต้องตั้งสิทธิ์แชร์ที่ต้นทางเอง และไฟล์ภายนอกไม่รวมใน ZIP
+- เฉพาะ `choice` และ `multichoice` ต้องกำหนด `options` ที่ไม่ซ้ำ 2–100 ค่า ช่อง `choice` รับคำตอบเดียว เช่น `"ม.1"` ส่วน `multichoice` รับ array เช่น `["ม.1","ม.2"]` ทุกค่าต้องอยู่ในตัวเลือกและห้ามซ้ำ ช่องบังคับต้องเลือกอย่างน้อย 1 ข้อเมื่อส่งจริง
+- ฐานข้อมูลเดิมให้รัน `go run ./cmd/migrate -field-types-only` ก่อนใช้ `multichoice` เพื่อขยาย `topic_fields.type` จาก `varchar(10)` เป็น `text` และอัปเดต CHECK โดยคงคำตอบเดิม คำสั่งนี้รองรับ `link` ด้วย ฐานข้อมูลว่างใช้ migration ปกติ
 - หากส่ง `assignee_ids` ต้องมีอย่างน้อย 1 คน UUID ห้ามซ้ำ และทุกคนต้องเป็นบัญชีที่เปิดใช้งานและไม่ใช่แอดมิน โดยเลือกหัวหน้าฝ่ายหรือผู้บริหารได้; หากไม่ส่ง field นี้จะเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
 - แอดมินไม่ส่งงานหรืออัปโหลดคำตอบ แม้มี assignment เก่าค้างอยู่; เมื่อแต่งตั้งผู้ใช้เป็นแอดมินจะถอดออกจากหัวข้อเปิดที่ยังไม่ส่ง และ `go run ./cmd/migrate` จะซ่อมข้อมูลแอดมินเดิมในลักษณะเดียวกัน โดยเก็บคำตอบที่ส่งแล้วและ snapshot ของหัวข้อปิดไว้
 - ระบบสร้างหัวข้อ ช่องฟอร์ม และรายชื่อผู้ต้องส่งใน transaction เดียวกัน โดย response จาก endpoint จัดการหัวข้อคืนทั้ง `assignee_count` กับ `assignee_ids` (response ฝั่งส่งงานไม่เปิดเผย UUID ทั้งชุด)
@@ -346,6 +347,14 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 - ระบบจัด object key เป็น `<prefix>/<ปีการศึกษา>/<รหัสฝ่าย>/<topic_id>/<file_id>.<นามสกุล>` โดย `R2_PREFIX` มีค่าเริ่มต้นเป็น `sdms`
 - ค่าเริ่มต้นของ staged TTL คือ 24 ชั่วโมง และ cleanup ทำทุก 1 ชั่วโมง ปรับได้ด้วยค่าที่ระบุใน `.env.example`
 
+**การลบไฟล์หลังบันทึกสำเร็จ**
+
+ก่อนเปิด API รุ่นนี้ ให้รัน `go run ./cmd/migrate` เพื่อสร้างตาราง `storage_deletions` และดัชนีตรวจไฟล์ที่ยังใช้งานอยู่ หาก API ใช้ role แยก ให้รัน `go run ./cmd/migrate -runtime-role sdms_app` โดยใช้ชื่อ role จริง คำสั่ง `-permissions-only` ไม่สร้างตาราง
+
+เมื่อถอดไฟล์แนบ ลบไฟล์ชั่วคราว หรือเปลี่ยนรูปโปรไฟล์ ระบบบันทึกรายการรอลบพร้อมกับข้อมูลที่เปลี่ยนใน transaction เดียวกัน หลัง commit จึงลองลบไฟล์จริงจาก Local หรือ R2 หากลบไม่สำเร็จ API จะยังคงผลบันทึกที่สำเร็จแล้ว งานเบื้องหลังตรวจคิวตอนเริ่มระบบและทุกนาที โดยประมวลผลได้สูงสุด 100 รายการต่อรอบ รวมถึงไฟล์ชั่วคราวหมดอายุที่ไม่มีร่างจองไว้
+
+ตรวจจำนวนงานค้างได้ด้วย `SELECT count(*), min(created_at) FROM sdms.storage_deletions` ให้ใช้ schema ตาม `DB_SCHEMA` และตรวจ log หากรายการเดิมค้างนาน ระบบจะยังไม่ลบไฟล์ที่มีคำตอบ ไฟล์ชั่วคราว หรือรูปโปรไฟล์อ้างถึงอยู่
+
 ### BE-12 · API ส่ง / แก้คำตอบ
 
 `GET /api/me/pending` · `GET /api/topics/{topic_id}/my-submission` · `PUT /api/topics/{topic_id}/my-submission`
@@ -360,7 +369,7 @@ Remove-Item Env:INITIAL_ADMIN_PASSWORD
 - [x] ส่งซ้ำ = แก้คำตอบเดิม วันที่ส่งครั้งแรกไม่เปลี่ยน
 - [x] ส่งครั้งแรกหลังวันกำหนดส่ง (ตามเวลาไทย) → สถานะ `late`
 
-`PUT` รับ JSON รูปแบบ `{"values":{"<field_id>":<value>}}` ตามชนิดของช่องใน [sdms-database.md](sdms-database.md) และผูกไฟล์ staged ด้วย UUID ที่ได้จาก BE-11 การแก้คำตอบจะรักษาค่าของช่องที่ถูกซ่อนไว้และลบ object ของไฟล์เดิมที่ผู้ใช้ถอดออก
+`PUT` รับ JSON รูปแบบ `{"values":{"<field_id>":<value>}}` ตามชนิดของช่องใน [sdms-database.md](sdms-database.md) และผูกไฟล์ staged ด้วย UUID ที่ได้จาก BE-11 การแก้คำตอบจะรักษาค่าของช่องที่ถูกซ่อนไว้และบันทึกคิวลบไฟล์ที่ผู้ใช้ถอดออกพร้อมกับคำตอบใน transaction เดียวกัน
 
 ### BE-13 · API ตารางคำตอบของหัวข้อ
 

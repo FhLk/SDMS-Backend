@@ -180,7 +180,15 @@ func normalizeFieldValue(field model.TopicField, raw json.RawMessage, path strin
 		}
 		return marshalNormalized(value), nil, ""
 
-	case model.FieldChoice:
+	case model.FieldChoice, model.FieldMultiChoice:
+		var options []string
+		if err := json.Unmarshal(field.Options, &options); err != nil {
+			return nil, nil, "field options are invalid"
+		}
+		if field.Type == model.FieldMultiChoice {
+			value, message := normalizeMultiChoice(raw, options)
+			return value, nil, message
+		}
 		var value string
 		if err := json.Unmarshal(raw, &value); err != nil {
 			return nil, nil, "value must be a string"
@@ -188,10 +196,6 @@ func normalizeFieldValue(field model.TopicField, raw json.RawMessage, path strin
 		value = strings.TrimSpace(value)
 		if value == "" {
 			return nil, nil, ""
-		}
-		var options []string
-		if err := json.Unmarshal(field.Options, &options); err != nil {
-			return nil, nil, "field options are invalid"
 		}
 		for _, option := range options {
 			if value == option {
@@ -236,6 +240,33 @@ func normalizeFieldValue(field model.TopicField, raw json.RawMessage, path strin
 	default:
 		return nil, nil, "field type is not supported"
 	}
+}
+
+func normalizeMultiChoice(raw json.RawMessage, options []string) (json.RawMessage, string) {
+	var values []string
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return nil, "value must be an array of strings"
+	}
+	if len(values) == 0 {
+		return nil, ""
+	}
+	selected := make(map[string]bool, len(options))
+	for _, option := range options {
+		selected[option] = false
+	}
+	for i, value := range values {
+		value = strings.TrimSpace(value)
+		used, allowed := selected[value]
+		if !allowed || value == "" {
+			return nil, fmt.Sprintf("value at index %d must be one of the field options", i)
+		}
+		if used {
+			return nil, fmt.Sprintf("value at index %d must not be duplicated", i)
+		}
+		selected[value] = true
+		values[i] = value
+	}
+	return marshalNormalized(values), ""
 }
 
 func fieldViolation(fieldID uuid.UUID, field, message string) FieldViolation {

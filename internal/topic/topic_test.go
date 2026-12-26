@@ -23,6 +23,7 @@ func TestValidateCreateInputAcceptsAllFieldTypes(t *testing.T) {
 			{Type: model.FieldChoice, Label: "ระดับชั้น", Options: []string{" ม.1 ", "ม.2"}},
 			{Type: model.FieldFile, Label: "หลักฐาน"},
 			{Type: model.FieldLink, Label: "ลิงก์หลักฐาน"},
+			{Type: " MULTICHOICE ", Label: "วิชา", Options: []string{" ไทย ", "อังกฤษ"}},
 		},
 	})
 
@@ -42,6 +43,9 @@ func TestValidateCreateInputAcceptsAllFieldTypes(t *testing.T) {
 	}
 	if input.Fields[4].Options[0] != "ม.1" {
 		t.Fatalf("choice options = %v, want trimmed values", input.Fields[4].Options)
+	}
+	if field := input.Fields[7]; field.Type != model.FieldMultiChoice || field.Options[0] != "ไทย" {
+		t.Fatalf("multichoice field = %+v, want normalized type and options", field)
 	}
 }
 
@@ -71,6 +75,21 @@ func TestValidateCreateInputReportsExactFieldPath(t *testing.T) {
 				input.Fields[0].Options = []string{"เท่านั้น"}
 			},
 			wantField: "fields[0].options",
+		},
+		{
+			name: "multichoice has no options",
+			mutate: func(input *CreateInput) {
+				input.Fields[0].Type = model.FieldMultiChoice
+			},
+			wantField: "fields[0].options",
+		},
+		{
+			name: "multichoice options must be distinct after trimming and ignoring case",
+			mutate: func(input *CreateInput) {
+				input.Fields[0].Type = model.FieldMultiChoice
+				input.Fields[0].Options = []string{"Music", " music "}
+			},
+			wantField: "fields[0].options[1]",
 		},
 		{
 			name: "non choice has options",

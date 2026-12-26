@@ -305,8 +305,13 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
 | `num` | number | รองรับทศนิยม |
 | `date` | string `YYYY-MM-DD` | ต้องเป็นวันที่จริง |
 | `choice` | string | ต้องตรงกับค่าใน `options` |
+| `multichoice` | array ของ string | เลือกได้หลายข้อ ทุกค่าต้องอยู่ใน `options` และไม่ซ้ำกัน |
 | `file` | array ของ file UUID | ไฟล์ต้องเป็น staged/attached ของผู้ส่ง หัวข้อ และ field เดียวกัน |
 | `link` | string ของ URL | HTTP/HTTPS แบบเต็ม ไม่เกิน 2,048 ตัวอักษร ห้ามมี credentials ช่องว่าง หรือ control characters |
+
+สร้างช่องเลือกได้หลายข้อใน `fields` เช่น `{"position":1,"type":"multichoice","label":"ระดับชั้นที่สอน","required":true,"options":["ม.1","ม.2","ม.3"]}` แล้วส่งคำตอบเป็น array ใน `values` ของ `field_id` นั้นทั้งใน `my-draft` และ `my-submission` แม้เลือกข้อเดียวก็ส่ง `["ม.1"]` ระบบตัดช่องว่างหัวท้ายแต่ละค่า ตรวจตัวพิมพ์ให้ตรงกับตัวเลือก และเก็บตามลำดับที่ส่ง
+
+เมื่อส่งจริง ช่อง `multichoice` ที่กำหนด `required: true` ต้องเลือกอย่างน้อย 1 ข้อ หากเป็นร่างหรือช่องไม่บังคับ สามารถเว้น key ส่ง `null` หรือส่ง `[]` เพื่อไม่บันทึกคำตอบช่องนั้นได้ หากส่งค่าเดียวแบบ string ค่าซ้ำ หรือค่าที่ไม่มีในตัวเลือก ระบบตอบ HTTP 400 พร้อมระบุช่องที่ผิด
 
 ช่อง `link` ใช้แนบ Google Drive, Google Docs, ลิงก์โฟลเดอร์ หรือแหล่งอื่นโดยไม่อัปโหลดไฟล์เข้า R2 ระบบบันทึกเฉพาะ URL ตัดช่องว่างหัวท้าย และคง query string/fragment ไว้ ไม่ดึงไฟล์ ไม่ตรวจว่าปลายทางเข้าถึงได้จริง และไม่สร้างรายการใน `files` สิทธิ์ดู URL ใช้สิทธิ์คำตอบเดิม แต่สิทธิ์เปิดไฟล์ต้องตั้งที่บริการต้นทางเอง ลิงก์ที่หมดอายุหรือถูกลบจะเปิดไม่ได้ และไฟล์จากลิงก์จะไม่ถูกรวมใน ZIP
 
@@ -324,7 +329,8 @@ OpenAPI ถูก embed ในไบนารี การแก้ `internal/se
     "0199d16f-4f09-7c20-8cc7-e8c3363ea1b4": [
       "0199d16f-4f09-7c20-8cc7-e8c3363ea1b5"
     ],
-    "0199d16f-4f09-7c20-8cc7-e8c3363ea1b6": "https://drive.google.com/file/d/example/view?usp=sharing"
+    "0199d16f-4f09-7c20-8cc7-e8c3363ea1b6": "https://drive.google.com/file/d/example/view?usp=sharing",
+    "0199d16f-4f09-7c20-8cc7-e8c3363ea1b7": ["ม.1", "ม.2"]
   }
 }
 ```
@@ -647,7 +653,7 @@ Request:
 - `title` ยาวไม่เกิน 200 ตัวอักษร
 - ต้องมี field 1-100 ช่อง; label ยาวไม่เกิน 120 ตัวอักษรและ position ห้ามซ้ำ
 - `required` มีค่าเริ่มต้นเป็น `true`
-- `choice` ต้องมีตัวเลือกไม่ซ้ำ 2-100 ค่า แต่ละค่าไม่เกิน 120 ตัวอักษร
+- `choice` และ `multichoice` ต้องมีตัวเลือก 2–100 ค่า แต่ละค่าไม่เกิน 120 ตัวอักษร ห้ามซ้ำกันเมื่อตัดช่องว่างหัวท้ายและไม่สนตัวพิมพ์เล็กใหญ่
 - `assignee_ids` ต้องมีอย่างน้อย 1 UUID และห้ามซ้ำ
 - ผู้ต้องส่งที่เลือกต้องเป็นบัญชีที่เปิดใช้งานและไม่ใช่แอดมิน โดยเลือกหัวหน้าฝ่ายและผู้บริหารได้
 - หากไม่ส่ง `assignee_ids` ระบบเลือกบัญชีที่เปิดใช้งานทั้งหมด ยกเว้นแอดมิน
@@ -1774,7 +1780,7 @@ Query `limit` default 20 ช่วง 1–100, `before` เป็น UUID จา
 
 ฐานข้อมูลเดิมเพิ่มตาราง `submission_drafts`, `draft_files`, `notifications` ด้วย `go run ./cmd/migrate -personal-only` ก่อนใช้ API รุ่นนี้ คำสั่งเพิ่มเฉพาะตารางใหม่โดยไม่เรียกชุดซ่อมข้อมูล legacy ฐานข้อมูลว่างใช้ `go run ./cmd/migrate` ตามปกติ runtime role ต้องมีสิทธิ์ CRUD บนตารางใหม่ การตอบข้อมูลส่วนตัวใหม่ใช้ `Cache-Control: private, no-store`
 
-สำหรับฐานข้อมูลเดิมที่มีตารางแล้ว ให้รัน `go run ./cmd/migrate -link-fields-only` ก่อนใช้งานช่อง `link` เพื่อขยาย CHECK ของ `topic_fields.type` คำสั่งนี้รันซ้ำได้และไม่แก้คำตอบหรือรายชื่อผู้ต้องส่ง ฐานข้อมูลว่างใช้ migration ปกติซึ่งรวมการเปลี่ยนแปลงนี้แล้ว
+สำหรับฐานข้อมูลเดิมที่มีตารางแล้ว ให้รัน `go run ./cmd/migrate -field-types-only` ก่อนใช้ `multichoice` หรือ `link` เพื่อขยาย `topic_fields.type` และปรับ CHECK คำสั่งนี้รันซ้ำได้และไม่แก้คำตอบหรือรายชื่อผู้ต้องส่ง ชื่อเดิม `-link-fields-only` ยังใช้ได้ ฐานข้อมูลว่างใช้ migration ปกติซึ่งรวมการเปลี่ยนแปลงนี้แล้ว
 
 ถ้า API เชื่อมด้วย role แยก เช่น `sdms_app` ต้องตั้งสิทธิ์ของ role นั้นหลังเพิ่มตารางด้วย `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` โดยใช้ migration connection ที่เป็นเจ้าของตาราง/มีสิทธิ์ GRANT หรือส่ง `-runtime-role sdms_app` พร้อมคำสั่ง migration ปกติ ระบบให้ CRUD เฉพาะตารางที่ API ใช้ และ SELECT/INSERT บน `audit_logs`; ไม่เปิดสิทธิ์ให้ PUBLIC/anon/authenticated การอ่านตารางเดิมได้หรือ login สำเร็จไม่ได้ยืนยันว่ามีสิทธิ์บนตารางใหม่ครบ
 

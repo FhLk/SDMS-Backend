@@ -17,19 +17,6 @@ func PersonalWorkspace(db *gorm.DB) error {
 				}
 			}
 		}
-		// These are private application tables, not a Supabase Data API surface.
-		if err := tx.Exec("REVOKE ALL ON TABLE submission_drafts, draft_files, notifications FROM PUBLIC").Error; err != nil {
-			return err
-		}
-		var roles []string
-		if err := tx.Raw("SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated')").Scan(&roles).Error; err != nil {
-			return err
-		}
-		for _, role := range roles { // Only the two fixed role names above can appear.
-			if err := tx.Exec("REVOKE ALL ON TABLE submission_drafts, draft_files, notifications FROM \"" + role + "\"").Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return revokePublicAccess(tx, "submission_drafts", "draft_files", "notifications")
 	})
 }

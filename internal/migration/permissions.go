@@ -8,6 +8,23 @@ import (
 	"gorm.io/gorm"
 )
 
+// Keep private application tables inaccessible to the public Data API roles.
+func revokePublicAccess(tx *gorm.DB, tables ...string) error {
+	var roles []string
+	if err := tx.Raw("SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated')").Scan(&roles).Error; err != nil {
+		return err
+	}
+	grantees := []string{"PUBLIC"}
+	for _, role := range roles {
+		grantees = append(grantees, pgx.Identifier{role}.Sanitize())
+	}
+	var names []string
+	for _, table := range tables {
+		names = append(names, pgx.Identifier{table}.Sanitize())
+	}
+	return tx.Exec("REVOKE ALL ON TABLE " + strings.Join(names, ", ") + " FROM " + strings.Join(grantees, ", ")).Error
+}
+
 // RuntimePrivileges grants only the permissions used by the private Go API.
 // Explicit role selection avoids granting application data to Data API users.
 // Run with a migration connection that owns the tables or can grant privileges.

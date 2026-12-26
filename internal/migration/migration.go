@@ -65,7 +65,10 @@ func Up(db *gorm.DB, now time.Time) error {
 		if err := tx.AutoMigrate(SchemaModels()...); err != nil {
 			return fmt.Errorf("create database schema: %w", err)
 		}
-		if err := LinkFields(tx); err != nil {
+		if err := revokePublicAccess(tx, "storage_deletions"); err != nil {
+			return err
+		}
+		if err := TopicFieldTypes(tx); err != nil {
 			return err
 		}
 		if err := PersonalWorkspace(tx); err != nil {
@@ -180,6 +183,7 @@ func SchemaModels() []any {
 		&model.TopicAssignee{},
 		&model.Submission{},
 		&model.File{},
+		&model.StorageDeletion{},
 		&model.Session{},
 		&model.AuditLog{},
 		&model.SubmissionDraft{},

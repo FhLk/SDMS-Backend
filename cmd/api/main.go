@@ -130,9 +130,19 @@ func main() {
 
 type expiredUploadCleaner interface {
 	CleanupExpired(context.Context) (int, error)
+	CleanupDeletions(context.Context) (int, error)
 }
 
 func runUploadCleanup(ctx context.Context, cleaner expiredUploadCleaner, interval time.Duration) {
+	retry := func() {
+		cleaned, err := cleaner.CleanupDeletions(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("storage deletion retry: %v", err)
+		}
+		if cleaned > 0 {
+			log.Printf("completed %d pending storage deletions", cleaned)
+		}
+	}
 	run := func() {
 		cleaned, err := cleaner.CleanupExpired(ctx)
 		if err != nil {
@@ -142,17 +152,22 @@ func runUploadCleanup(ctx context.Context, cleaner expiredUploadCleaner, interva
 			return
 		}
 		if cleaned > 0 {
-			log.Printf("cleaned %d expired staged uploads", cleaned)
+			log.Printf("queued %d expired staged uploads for deletion", cleaned)
 		}
 	}
 
 	run()
+	retry()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	retries := time.NewTicker(time.Minute)
+	defer retries.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-retries.C:
+			retry()
 		case <-ticker.C:
 			run()
 		}

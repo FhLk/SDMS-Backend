@@ -114,7 +114,7 @@ flowchart LR
 | Authentication | username/password, bcrypt, server-side session, HttpOnly cookie, logout และ `/me` |
 | ผู้ใช้ | เพิ่ม/แก้/ปิด-เปิดบัญชี, reset password, directory บุคลากรที่ไม่เปิดเผยข้อมูลแอดมิน พร้อม flag eligibility, import CSV/XLSX สูงสุด 2,000 แถวแบบ all-or-nothing และ template ดาวน์โหลด |
 | โครงสร้างโรงเรียน | 4 ฝ่ายตั้งต้น, ตั้งหัวหน้าฝ่าย, สร้างและสลับปี/ภาคเรียนปัจจุบัน |
-| หัวข้อและฟอร์ม | สร้าง/แก้/ปิด/เปิด/ลบหัวข้อ, เลือกและแก้ผู้ต้องส่งเป็นรายคนแบบ atomic, ป้องกันถอดผู้ที่ส่งแล้ว, หัวข้อลับ, field 7 ชนิด และรักษาประวัติ field ที่มีคำตอบแล้วด้วยการซ่อนแทนลบ |
+| หัวข้อและฟอร์ม | สร้าง/แก้/ปิด/เปิด/ลบหัวข้อ, เลือกและแก้ผู้ต้องส่งเป็นรายคนแบบ atomic, ป้องกันถอดผู้ที่ส่งแล้ว, หัวข้อลับ, field 8 ชนิด และรักษาประวัติ field ที่มีคำตอบแล้วด้วยการซ่อนแทนลบ |
 | การส่งคำตอบ | รายการงานค้าง, ดูคำตอบตนเอง, upsert คำตอบ, validation รายช่อง และสถานะตามเวลาไทย |
 | ตารางติดตาม | 1 แถวต่อ assignee, ค่า `null` สำหรับช่องที่ยังไม่ตอบ, กรอง done/pending และคัดรายชื่อผู้ยังไม่ส่งตามสิทธิ์ |
 | ไฟล์ | staged upload, จำกัด 50 MiB ต่อไฟล์, local/R2, cleanup, inline preview สำหรับ PDF/ภาพ raster/วิดีโอ และบังคับ download ได้ |
@@ -164,7 +164,7 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 
 ## แบบฟอร์มและข้อจำกัดข้อมูล
 
-ฟอร์มรองรับ 7 ชนิด:
+ฟอร์มรองรับช่องกรอกข้อมูล 8 ชนิด
 
 | Type | รูปแบบค่า |
 | --- | --- |
@@ -173,6 +173,7 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 | `num` | JSON number ที่เป็น finite number |
 | `date` | string รูปแบบ `YYYY-MM-DD` |
 | `choice` | string ที่ต้องตรงกับหนึ่งใน options |
+| `multichoice` | array ของ string ที่เลือกจาก options โดยไม่ซ้ำกัน ช่องบังคับต้องเลือกอย่างน้อย 1 ข้อเมื่อส่งจริง |
 | `file` | array ของ file UUID ที่อัปโหลดไว้ใน field เดียวกัน |
 | `link` | HTTP/HTTPS URL string สูงสุด 2,048 ตัวอักษร เช่น Google Drive ไม่อัปโหลดหรือคัดลอกไฟล์เข้า R2 |
 
@@ -181,7 +182,7 @@ Swagger UI อยู่ที่ `/api/docs` และ OpenAPI YAML อยู่
 - หัวข้อหนึ่งมีได้สูงสุด 100 fields
 - หัวข้อต้องมีผู้ต้องส่งอย่างน้อย 1 คน UUID ห้ามซ้ำ และผู้ที่เพิ่มใหม่ต้องเป็นบัญชีที่เปิดใช้งาน
 - การแก้ `assignee_ids` เป็น full replacement; ไม่ส่ง property หมายถึงคงรายชื่อเดิม และส่ง array ว่างไม่ได้
-- `choice` มี 2–100 options และค่าซ้ำแบบไม่สนตัวพิมพ์ไม่ได้
+- `choice` และ `multichoice` มี 2–100 options และห้ามซ้ำกันเมื่อตรวจแบบไม่สนตัวพิมพ์เล็กใหญ่
 - ไฟล์ต้องมีขนาด 1 byte ถึง 50 MiB; request body ของ Fiber เผื่อ multipart overhead เพิ่ม 2 MiB
 - ไฟล์ `staged` ที่ไม่ได้ผูกกับ submission จะถูก cleanup ตาม `STAGED_UPLOAD_TTL` ค่าเริ่มต้น 24 ชั่วโมง รอบละไม่เกิน 100 ไฟล์
 - คำค้น portfolio/search ยาวได้สูงสุด 200 ตัวอักษร

@@ -119,6 +119,11 @@ func (s *R2Store) Trash(ctx context.Context, objectKey string) error {
 		Key:    aws.String(key),
 	})
 	if err != nil {
+		// A retry can follow a successful delete whose acknowledgement was lost.
+		var apiErr interface{ ErrorCode() string }
+		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchKey" {
+			return nil
+		}
 		return fmt.Errorf("delete object from Cloudflare R2: %w", err)
 	}
 	return nil

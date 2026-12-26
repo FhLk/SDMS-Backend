@@ -40,7 +40,7 @@ func TestRuntimePrivilegesAreScopedAndRepeatablePostgreSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"accounts", "divisions", "academic_years", "topics", "topic_fields", "topic_assignees", "submissions", "files", "sessions", "submission_drafts", "draft_files", "notifications"} {
+	for _, table := range []string{"accounts", "divisions", "academic_years", "topics", "topic_fields", "topic_assignees", "submissions", "files", "sessions", "submission_drafts", "draft_files", "notifications", "storage_deletions"} {
 		var allowed bool
 		if err := db.Raw("SELECT bool_and(has_table_privilege(?, ?::regclass, privilege)) FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS privilege", role, pgx.Identifier{schema, table}.Sanitize()).Scan(&allowed).Error; err != nil || !allowed {
 			t.Fatalf("runtime access to %s: %v, %v", table, allowed, err)

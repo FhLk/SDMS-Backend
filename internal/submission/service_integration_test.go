@@ -152,8 +152,12 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	}
 	assertFileState(t, tx, files[0].ID, model.FileTrashed, &firstSubmissionID)
 	assertFileState(t, tx, files[1].ID, model.FileAttached, &firstSubmissionID)
-	if !store.wasRemoved(files[0].ObjectKey) {
-		t.Fatalf("removed object %q was not deleted", files[0].ObjectKey)
+	if store.wasRemoved(files[0].ObjectKey) {
+		t.Fatal("removed object deleted before the outer transaction committed")
+	}
+	var job model.StorageDeletion
+	if err := tx.Where("object_key = ?", files[0].ObjectKey).Take(&job).Error; err != nil || job.Attempts != 0 {
+		t.Fatalf("expected unprocessed deletion inside the transaction: %+v, %v", job, err)
 	}
 
 	if _, err := service.GetMine(context.Background(), createdTopic.ID, users[2].ID); !errors.Is(err, ErrNotAssignee) {
