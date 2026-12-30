@@ -1,5 +1,9 @@
 # SDMS — Issue ฝั่ง BE
 
+**[คู่มือสำรองและกู้คืน PostgreSQL กับ Cloudflare R2](docs/backup.md)** ใช้ `go run ./cmd/backup check` ตรวจข้อมูลต้นทาง และ `go run ./cmd/backup create` ส่งข้อมูลเข้ารหัสตรงไปยัง Bucket สำรองแยก โดยสำรองฐานข้อมูลเต็มและส่งเฉพาะไฟล์ R2 ที่เพิ่มหรือเปลี่ยน
+
+สำหรับไฟล์เก่าใน `backups/` ดู [วิธีย้ายและตรวจสำเนาบน R2 ก่อนลบไฟล์ในเครื่อง](docs/backup.md#ย้ายชุดเดิมออกจาก-backups) งานรายวันจะไม่ลบไฟล์ในเครื่องเอง
+
 Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับระบบตาม [Prototype](https://claude.ai/artifact/6j9Vof6oUJjZNQWMWueyp2) เรียงตามลำดับที่ควรทำ คัดลอกไปเปิดเป็น issue ใน GitHub ได้เลย หัวข้อใช้เป็นชื่อ issue ส่วนที่เหลือใช้เป็นเนื้อ issue และใส่ label `backend`
 
 > **ฐานข้อมูลสำหรับพัฒนา:** ใช้ PostgreSQL 17 บนเครื่องผ่าน Docker Compose และเก็บตารางใน schema `sdms` ส่วนไฟล์เก็บในโฟลเดอร์ `uploads`

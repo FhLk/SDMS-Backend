@@ -1,0 +1,56 @@
+name: SDMS cloud backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 19 * * *' # 02:00 Asia/Bangkok
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdms-cloud-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'workflow_dispatch' || vars.SDMS_BACKUP_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build and test backup utility
+        run: |
+          go test ./cmd/backup
+          go build -o "$RUNNER_TEMP/sdms-backup" ./cmd/backup
+          docker pull postgres:17-alpine
+      - name: Send encrypted database and changed files directly to the backup bucket
+        env:
+          DB_SCHEMA: sdms
+          BACKUP_PG_TOOLS: docker
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PREFIX: sdms
+          R2_ACCESS_KEY_ID: ${{ secrets.SOURCE_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SOURCE_R2_SECRET_ACCESS_KEY }}
+          BACKUP_R2_ACCOUNT_ID: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          BACKUP_R2_BUCKET: ${{ vars.BACKUP_R2_BUCKET }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          PRUNE: ${{ vars.SDMS_BACKUP_PRUNE }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/sdms-backup" create
+          if [ "$PRUNE" = true ]; then
+            "$RUNNER_TEMP/sdms-backup" prune
+          else
+            "$RUNNER_TEMP/sdms-backup" prune-preview
+          fi

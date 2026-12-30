@@ -4,12 +4,16 @@
 .env.*
 .dev.vars*
 .cache
+bin
 .archify
 node_modules
 tmp
 uploads
 backups
 secrets
+*.agekey
+*.tar.age
+*.dump
 *.log
 *.md
 compose.yaml

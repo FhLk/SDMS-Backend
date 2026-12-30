@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 !.env.production.example
+!.env.backup.example
 .dev.vars*
 .wrangler/
 
@@ -20,6 +21,9 @@ node_modules/
 uploads/
 backups/
 secrets/
+*.agekey
+*.tar.age
+*.dump
 
 .cache/
 .archify/
