@@ -40,7 +40,8 @@
 การเปลี่ยนนี้เป็น breaking change: client ต้องอ่านและส่งชื่อใหม่ตาม OpenAPI 2.0 ไม่ส่งชื่อเก่าปะปนกัน ชื่อคอลัมน์ PostgreSQL เดิมยังคงอยู่ผ่าน GORM column mapping จึงไม่ต้องเปลี่ยนชนิดรหัสหรือย้ายข้อมูลฐานข้อมูลเพื่อใช้โค้ดชุดนี้
 
 - Base URL สำหรับ local development ตามค่า default: `http://localhost:8081/api`
-- Base URL บน Cloudflare: `https://<โดเมนของระบบ>/api` โดยใช้โดเมน Worker เดิมหรือ custom domain ที่ผูกไว้
+- บน Cloudflare ให้เรียก `https://school-sdms-th.com/api` ผ่าน Route `school-sdms-th.com/api/*` ของ `sdms-backend` ซึ่งจัดการใน Cloudflare Dashboard โดย `wrangler.jsonc` กำหนดให้ปิด `workers.dev` และ Preview URLs
+- ใช้ HTTPS ตั้งแต่คำขอแรก โดยเฉพาะการเข้าสู่ระบบและอัปโหลดไฟล์ หาก HTTP มาถึง Worker จะตอบ `403` พร้อมข้อความ `HTTPS required` ก่อนเรียก Container หาก Cloudflare เปลี่ยนเส้นทางก่อนถึง Worker อาจได้รับ `301` แทน
 - Swagger UI: `http://localhost:8081/api/docs`
 - OpenAPI 3.0 YAML: `http://localhost:8081/api/openapi.yaml`
 - บน Cloudflare ใช้ path `/api/docs` และ `/api/openapi.yaml` ต่อจากโดเมนเดียวกับ API

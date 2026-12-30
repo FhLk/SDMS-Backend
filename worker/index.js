@@ -94,6 +94,14 @@ export class SDMSContainer extends DurableObject {
 
 export default {
 	fetch(request, env) {
+		// Check the public URL before SDMSContainer rewrites it for the internal port.
+		if (new URL(request.url).protocol !== "https:") {
+			return Response.json(
+				{ status: 403, message: "HTTPS required" },
+				{ status: 403, headers: { "Cache-Control": "no-store" } },
+			);
+		}
+
 		return env.SDMS_CONTAINER.getByName("primary").fetch(request);
 	},
 };
