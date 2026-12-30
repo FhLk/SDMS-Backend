@@ -13,6 +13,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -170,7 +171,7 @@ func (s *Service) Search(ctx context.Context, input Input) (Result, error) {
 		Page:     normalized.Page,
 		PageSize: normalized.PageSize,
 	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		if err := searchableSubmissions(tx, normalized).Count(&result.Total).Error; err != nil {
 			return fmt.Errorf("count search results: %w", err)
 		}
@@ -297,7 +298,7 @@ func normalizeInput(input Input) (Input, error) {
 }
 
 func searchableSubmissions(db *gorm.DB, input Input) *gorm.DB {
-	query := db.Table("submissions").
+	query := db.Table("submissions").Where("topics.school_id=? AND accounts.school_id=topics.school_id", tenant.School(db)).
 		Joins("JOIN topics ON topics.uuid = submissions.topic_uuid").
 		Joins("JOIN divisions ON divisions.uuid = topics.division_uuid").
 		Joins("JOIN academic_years ON academic_years.uuid = topics.academic_year_uuid").
@@ -345,7 +346,7 @@ func searchableSubmissions(db *gorm.DB, input Input) *gorm.DB {
 // matching is intentionally limited to the title; the other filters mirror
 // the answer search and by restricts topics to ones submitted by that user.
 func searchableTopics(db *gorm.DB, input Input) *gorm.DB {
-	query := db.Table("topics").
+	query := tenant.Direct(db).Table("topics").
 		Joins("JOIN divisions ON divisions.uuid = topics.division_uuid").
 		Joins("JOIN academic_years ON academic_years.uuid = topics.academic_year_uuid")
 	query = applyTopicVisibility(query, input.Profile)
@@ -466,7 +467,7 @@ func listResultFiles(db *gorm.DB, submissionIDs []uuid.UUID) ([]fileRow, error) 
 	if len(submissionIDs) == 0 {
 		return rows, nil
 	}
-	err := db.Table("files").
+	err := tenant.TopicChild(db).Table("files").
 		Select(`
 			files.submission_uuid,
 			files.uuid AS file_uuid,

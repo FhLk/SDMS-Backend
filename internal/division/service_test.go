@@ -2,7 +2,6 @@ package division
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -34,7 +33,7 @@ func TestDivisionMonitoringScopeAndHistoryWithPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := auth.Profile{User: users[0], HeadDivisions: divisions[:1]}
-	ctx := audit.WithActor(context.Background(), users[0].ID, "หัวหน้าฝ่าย")
+	ctx := audit.WithActor(testutil.MainContext(), users[0].ID, "หัวหน้าฝ่าย")
 	var year model.AcademicYear
 	if err := db.Where("is_current").Take(&year).Error; err != nil {
 		t.Fatal(err)

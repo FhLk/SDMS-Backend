@@ -12,6 +12,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/crypto/bcrypt"
@@ -74,7 +75,7 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 	}
 
 	validatedRows, rowErrors := validateImportRows(rows)
-	existing, err := existingUsernames(s.db.WithContext(ctx), importUsernames(validatedRows))
+	existing, err := existingUsernames(tenant.DB(s.db, ctx), importUsernames(validatedRows))
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -92,7 +93,7 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 		validatedRows[index].Hash = string(hash)
 	}
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		// ตรวจ username ซ้ำอีกครั้งภายใน transaction เพื่อลด race ระหว่าง
 		// validation กับการ insert; unique index เป็นด่านสุดท้ายอีกชั้นหนึ่ง.
 		existing, err := existingUsernames(tx, importUsernames(validatedRows))
@@ -106,6 +107,7 @@ func (s *UserService) ImportUsers(ctx context.Context, filename string, content 
 		importedIDs := make([]uuid.UUID, 0, len(validatedRows))
 		for _, row := range validatedRows {
 			user := model.User{
+				SchoolID:     tenant.ID(ctx),
 				Username:     row.Input.Username,
 				PasswordHash: row.Hash,
 				Prefix:       row.Input.Prefix,
@@ -374,7 +376,7 @@ func existingUsernames(db *gorm.DB, usernames []string) (map[string]struct{}, er
 		return existing, nil
 	}
 	var values []string
-	if err := db.Model(&model.User{}).Where("username IN ?", usernames).Pluck("username", &values).Error; err != nil {
+	if err := tenant.Direct(db).Model(&model.User{}).Where("username IN ?", usernames).Pluck("username", &values).Error; err != nil {
 		return nil, fmt.Errorf("check imported usernames: %w", err)
 	}
 	for _, value := range values {

@@ -1,7 +1,6 @@
 package executive
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -17,14 +16,14 @@ import (
 func TestExecutiveReportAuthorizationAndValidation(t *testing.T) {
 	service := NewService(nil)
 	for _, user := range []model.User{{}, {IDModel: model.IDModel{ID: uuid.New()}}, {IDModel: model.IDModel{ID: uuid.New()}, IsAdmin: true}} {
-		if _, err := service.Report(context.Background(), auth.Profile{User: user}, Filter{}); !errors.Is(err, ErrForbidden) {
+		if _, err := service.Report(testutil.MainContext(), auth.Profile{User: user}, Filter{}); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("unauthorized report: %v", err)
 		}
 	}
 	profile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: uuid.New()}, IsExec: true}}
 	zero, tooLarge := int16(0), int16(3001)
 	for _, filter := range []Filter{{Year: &zero}, {Year: &tooLarge}, {Semester: &zero}} {
-		if _, err := service.Report(context.Background(), profile, filter); !errors.Is(err, ErrInvalidFilter) {
+		if _, err := service.Report(testutil.MainContext(), profile, filter); !errors.Is(err, ErrInvalidFilter) {
 			t.Fatalf("invalid report filter: %v", err)
 		}
 	}
@@ -32,7 +31,7 @@ func TestExecutiveReportAuthorizationAndValidation(t *testing.T) {
 
 func TestExecutiveHistoricalReportWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	if err := db.Model(&model.AcademicYear{}).Where("is_current").Update("is_current", false).Error; err != nil {
 		t.Fatal(err)
 	}

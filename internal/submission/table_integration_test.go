@@ -1,30 +1,21 @@
 package submission
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -86,7 +77,7 @@ func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
 	regularProfile := auth.Profile{User: users[3]}
 	creatorProfile := auth.Profile{User: users[0]}
 
-	table, err := service.ListTopicTable(context.Background(), pastTopic.ID, regularProfile, "")
+	table, err := service.ListTopicTable(testutil.MainContext(), pastTopic.ID, regularProfile, "")
 	if err != nil {
 		t.Fatalf("ListTopicTable() error = %v", err)
 	}
@@ -97,21 +88,21 @@ func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
 	assertTableRow(t, table.Rows, users[2].ID, StatusLate, true, uuid.Nil)
 	assertTableRow(t, table.Rows, users[3].ID, StatusOverdue, false, uuid.Nil)
 
-	done, err := service.ListTopicTable(context.Background(), pastTopic.ID, regularProfile, "done")
+	done, err := service.ListTopicTable(testutil.MainContext(), pastTopic.ID, regularProfile, "done")
 	if err != nil || len(done.Rows) != 2 {
 		t.Fatalf("done rows = %d, error = %v", len(done.Rows), err)
 	}
-	pending, err := service.ListTopicTable(context.Background(), pastTopic.ID, regularProfile, "pending")
+	pending, err := service.ListTopicTable(testutil.MainContext(), pastTopic.ID, regularProfile, "pending")
 	if err != nil || len(pending.Rows) != 1 || pending.Rows[0].User.ID != users[3].ID {
 		t.Fatalf("pending table = %+v, error = %v", pending.Rows, err)
 	}
 
 	secretTopic, _ := createTableTopic(t, tx, division, academicYear, users[0], assignees, true, true, "2026-10-20", "หัวข้อลับ BE-13 "+suffix)
-	secretOwn, err := service.ListTopicTable(context.Background(), secretTopic.ID, regularProfile, "")
+	secretOwn, err := service.ListTopicTable(testutil.MainContext(), secretTopic.ID, regularProfile, "")
 	if err != nil || len(secretOwn.Rows) != 1 || secretOwn.Rows[0].User.ID != users[3].ID {
 		t.Fatalf("secret own rows = %+v, error = %v", secretOwn.Rows, err)
 	}
-	secretAll, err := service.ListTopicTable(context.Background(), secretTopic.ID, creatorProfile, "")
+	secretAll, err := service.ListTopicTable(testutil.MainContext(), secretTopic.ID, creatorProfile, "")
 	if err != nil || len(secretAll.Rows) != 3 {
 		t.Fatalf("secret creator rows = %d, error = %v", len(secretAll.Rows), err)
 	}
@@ -120,16 +111,16 @@ func TestTopicSubmissionTableWithPostgreSQL(t *testing.T) {
 	}
 
 	closedTopic, _ := createTableTopic(t, tx, division, academicYear, users[0], []model.User{users[3]}, false, false, "2026-10-12", "หัวข้อปิด BE-13 "+suffix)
-	closed, err := service.ListTopicTable(context.Background(), closedTopic.ID, regularProfile, "")
+	closed, err := service.ListTopicTable(testutil.MainContext(), closedTopic.ID, regularProfile, "")
 	if err != nil || len(closed.Rows) != 1 || closed.Rows[0].Status != StatusNotSubmitted {
 		t.Fatalf("closed rows = %+v, error = %v", closed.Rows, err)
 	}
 
-	names, err := service.ListPendingNames(context.Background(), pastTopic.ID, creatorProfile)
+	names, err := service.ListPendingNames(testutil.MainContext(), pastTopic.ID, creatorProfile)
 	if err != nil || len(names) != 1 || names[0].ID != users[3].ID {
 		t.Fatalf("pending names = %+v, error = %v", names, err)
 	}
-	if _, err := service.ListPendingNames(context.Background(), pastTopic.ID, regularProfile); !errors.Is(err, ErrForbidden) {
+	if _, err := service.ListPendingNames(testutil.MainContext(), pastTopic.ID, regularProfile); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("ListPendingNames(teacher) error = %v, want ErrForbidden", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/authorization"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -137,7 +138,7 @@ func (s *Service) Get(ctx context.Context, profile auth.Profile) (Dashboard, err
 
 	now := s.currentTime()
 	var dashboard Dashboard
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		divisions, err := listDivisions(tx)
 		if err != nil {
 			return err
@@ -188,9 +189,9 @@ func (s *Service) DivisionStats(ctx context.Context, divisionCode string, profil
 	}
 
 	var result DivisionStatistics
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		var division model.Division
-		query := tx.Where("code = ?", divisionCode).Limit(1).Find(&division)
+		query := tenant.Direct(tx).Where("code = ?", divisionCode).Limit(1).Find(&division)
 		if query.Error != nil {
 			return fmt.Errorf("find home statistics division: %w", query.Error)
 		}
@@ -216,7 +217,7 @@ func (s *Service) DivisionStats(ctx context.Context, divisionCode string, profil
 
 func listDivisions(db *gorm.DB) ([]model.Division, error) {
 	divisions := make([]model.Division, 0)
-	if err := db.Order("sort_order, code").Find(&divisions).Error; err != nil {
+	if err := tenant.Direct(db).Order("sort_order, code").Find(&divisions).Error; err != nil {
 		return nil, fmt.Errorf("list home divisions: %w", err)
 	}
 	return divisions, nil
@@ -224,7 +225,7 @@ func listDivisions(db *gorm.DB) ([]model.Division, error) {
 
 func listAssignments(db *gorm.DB, userID uuid.UUID) ([]assignmentRow, error) {
 	rows := make([]assignmentRow, 0)
-	err := db.Table("topic_assignees AS assigned").
+	err := db.Table("topic_assignees AS assigned").Where("topics.school_id=? AND accounts.school_id=topics.school_id", tenant.School(db)).
 		Select(`
 			topics.uuid AS topic_uuid,
 			topics.title,
@@ -348,7 +349,7 @@ func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Tim
 	}
 	rows := make([]aggregateRow, 0)
 	today := now.In(bangkokLocation).Format("2006-01-02")
-	err := db.Table("divisions").
+	err := tenant.Direct(db).Table("divisions").
 		Select(`
 			divisions.uuid AS division_uuid,
 			COUNT(DISTINCT topics.uuid) FILTER (WHERE topics.uuid IS NOT NULL) AS topic_count,
@@ -356,7 +357,7 @@ func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Tim
 			COUNT(submissions.uuid) AS submitted_count,
 			COUNT(assigned.uuid) FILTER (WHERE submissions.uuid IS NULL AND topics.due_date >= ?) AS pending_count,
 			COUNT(assigned.uuid) FILTER (WHERE submissions.uuid IS NULL AND topics.due_date < ?) AS overdue_count`, today, today).
-		Joins("LEFT JOIN topics ON topics.division_uuid = divisions.uuid AND topics.is_open = ?", true).
+		Joins("LEFT JOIN topics ON topics.school_id=divisions.school_id AND topics.division_uuid = divisions.uuid AND topics.is_open = ?", true).
 		Joins("LEFT JOIN topic_assignees AS assigned ON assigned.topic_uuid = topics.uuid").
 		Joins("LEFT JOIN submissions ON submissions.topic_uuid = assigned.topic_uuid AND submissions.user_uuid = assigned.user_uuid").
 		Where("divisions.uuid IN ?", ids).
@@ -380,7 +381,7 @@ func listDivisionSummaries(db *gorm.DB, divisions []model.Division, now time.Tim
 func aggregateDivision(db *gorm.DB, divisionID uuid.UUID, now time.Time) (Counts, error) {
 	today := now.In(bangkokLocation).Format("2006-01-02")
 	var row aggregateRow
-	err := db.Table("topics").
+	err := tenant.Direct(db).Table("topics").
 		Select(`
 			?::uuid AS division_uuid,
 			COUNT(DISTINCT topics.uuid) AS topic_count,

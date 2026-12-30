@@ -2,7 +2,6 @@ package topic_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -49,7 +48,7 @@ func newAdminAssigneeFixture(t *testing.T) adminAssigneeFixture {
 
 func (f adminAssigneeFixture) createTopic(t *testing.T, title string) model.Topic {
 	t.Helper()
-	created, err := topic.NewService(f.db).Create(context.Background(), topic.CreateInput{
+	created, err := topic.NewService(f.db).Create(testutil.MainContext(), topic.CreateInput{
 		DivisionID: f.division.ID, CreatedByID: f.users[0].ID,
 		Title: title, DueDate: "2099-12-31",
 		Fields: []topic.FieldInput{{Type: model.FieldFile, Label: "Evidence"}},
@@ -75,7 +74,7 @@ func TestAdminAssigneeRulesPostgreSQL(t *testing.T) {
 	service := topic.NewService(f.db)
 	for _, administrator := range []model.User{f.users[0], f.users[3]} {
 		selected := []uuid.UUID{f.users[1].ID, administrator.ID}
-		_, err := service.Create(context.Background(), topic.CreateInput{
+		_, err := service.Create(testutil.MainContext(), topic.CreateInput{
 			DivisionID: f.division.ID, CreatedByID: f.users[0].ID,
 			Title: "Rejected assignment", DueDate: "2099-12-31",
 			Fields: []topic.FieldInput{{Type: model.FieldText, Label: "Answer"}}, AssigneeIDs: &selected,
@@ -84,7 +83,7 @@ func TestAdminAssigneeRulesPostgreSQL(t *testing.T) {
 		if !errors.As(err, &validation) || validation.Field != "assignee_ids[1]" {
 			t.Fatalf("explicit admin assignment error = %v", err)
 		}
-		_, err = service.Update(context.Background(), created.ID, topic.UpdateInput{AssigneeIDs: &selected})
+		_, err = service.Update(testutil.MainContext(), created.ID, topic.UpdateInput{AssigneeIDs: &selected})
 		if !errors.As(err, &validation) || validation.Field != "assignee_ids[1]" {
 			t.Fatalf("add admin assignment error = %v", err)
 		}
@@ -93,7 +92,7 @@ func TestAdminAssigneeRulesPostgreSQL(t *testing.T) {
 	if err := f.db.Model(&model.Topic{}).Where("title = ?", "Rejected assignment").Count(&rejectedCount).Error; err != nil || rejectedCount != 0 {
 		t.Fatalf("rejected topic must roll back: count=%d, err=%v", rejectedCount, err)
 	}
-	unchanged, err := service.Get(context.Background(), created.ID)
+	unchanged, err := service.Get(testutil.MainContext(), created.ID)
 	if err != nil || len(unchanged.Assignees) != 2 {
 		t.Fatalf("rejected update changed assignments: %+v, %v", unchanged.Assignees, err)
 	}
@@ -106,7 +105,7 @@ func TestAdminCannotSubmitLegacyAssignmentPostgreSQL(t *testing.T) {
 	if err := f.db.Create(&model.TopicAssignee{TopicID: created.ID, UserID: administrator.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	submissions := submission.NewService(f.db, nil)
 	if _, err := submissions.GetMine(ctx, created.ID, administrator.ID); !errors.Is(err, submission.ErrNotAssignee) {
 		t.Fatalf("admin submission form error = %v", err)
@@ -137,7 +136,7 @@ func TestAdminAssignmentCleanupPostgreSQL(t *testing.T) {
 	pending := f.createTopic(t, "Open pending")
 	submitted := f.createTopic(t, "Open submitted")
 	closed := f.createTopic(t, "Closed snapshot")
-	if _, err := topic.NewService(f.db).SetOpen(context.Background(), closed.ID, false); err != nil {
+	if _, err := topic.NewService(f.db).SetOpen(testutil.MainContext(), closed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range []model.Topic{pending, submitted, closed} {
@@ -174,7 +173,7 @@ func TestAdminAssignmentCleanupPostgreSQL(t *testing.T) {
 	}
 	assertAssignments(f.users[0].ID)
 	yes := true
-	if _, err := admin.NewUserService(f.db).UpdateUser(context.Background(), f.users[1].ID, admin.UpdateUserInput{IsAdmin: &yes}); err != nil {
+	if _, err := admin.NewUserService(f.db).UpdateUser(testutil.MainContext(), f.users[1].ID, admin.UpdateUserInput{IsAdmin: &yes}); err != nil {
 		t.Fatal(err)
 	}
 	assertAssignments(f.users[1].ID)

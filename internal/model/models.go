@@ -52,6 +52,7 @@ const (
 
 // User บุคลากร 1 คน — ไม่ลบจริง ใช้ DeactivatedAt แทน
 type User struct {
+	SchoolID uuid.UUID `gorm:"type:uuid;not null;index:idx_accounts_school" json:"-"`
 	IDModel
 	Username     string `gorm:"size:32;not null;uniqueIndex;check:chk_accounts_username,username ~ '^[a-z0-9._-]{3,32}$'"`
 	PasswordHash string `gorm:"not null" json:"-"`
@@ -82,8 +83,9 @@ func (User) TableName() string {
 
 // Division ฝ่าย 4 ฝ่าย — หัวหน้าฝ่ายละ 1 คน และ 1 คนเป็นหัวหน้าได้ฝ่ายเดียว
 type Division struct {
+	SchoolID uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:uq_divisions_school_code,priority:1" json:"-"`
 	IDModel
-	Code       string     `gorm:"size:8;not null;uniqueIndex"` // aca | bud | per | gen
+	Code       string     `gorm:"size:8;not null;uniqueIndex:uq_divisions_school_code,priority:2"` // aca | bud | per | gen
 	Name       string     `gorm:"size:120;not null"`
 	ShortName  string     `gorm:"size:60;not null"`
 	SortOrder  int16      `gorm:"not null"`
@@ -94,9 +96,10 @@ type Division struct {
 
 // AcademicYear ปีการศึกษา (พ.ศ.) — ปีปัจจุบันมีได้ปีเดียว
 type AcademicYear struct {
+	SchoolID uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:uq_academic_years_school_year,priority:1;uniqueIndex:uq_academic_years_school_current,where:is_current" json:"-"`
 	IDModel
-	Year            int16 `gorm:"type:smallint;not null;uniqueIndex"` // เช่น 2569
-	IsCurrent       bool  `gorm:"not null;default:false;uniqueIndex:uq_academic_years_current,where:is_current"`
+	Year            int16 `gorm:"type:smallint;not null;uniqueIndex:uq_academic_years_school_year,priority:2"` // เช่น 2569
+	IsCurrent       bool  `gorm:"not null;default:false"`
 	CurrentSemester int16 `gorm:"not null;default:1;check:chk_academic_years_semester,current_semester IN (1,2)"`
 	CreatedAt       time.Time
 
@@ -105,9 +108,10 @@ type AcademicYear struct {
 
 // Topic หัวข้อที่หัวหน้าฝ่ายเปิดรับ
 type Topic struct {
+	SchoolID uuid.UUID `gorm:"type:uuid;not null;index:idx_topics_school_division_year,priority:1" json:"-"`
 	IDModel
-	DivisionID     uuid.UUID `gorm:"type:uuid;not null;index:idx_topics_division_year,priority:1;column:division_uuid"`
-	AcademicYearID uuid.UUID `gorm:"type:uuid;not null;index;index:idx_topics_division_year,priority:2;column:academic_year_uuid"`
+	DivisionID     uuid.UUID `gorm:"type:uuid;not null;index:idx_topics_school_division_year,priority:2;column:division_uuid"`
+	AcademicYearID uuid.UUID `gorm:"type:uuid;not null;index;index:idx_topics_school_division_year,priority:3;column:academic_year_uuid"`
 	Semester       int16     `gorm:"not null;check:chk_topics_semester,semester IN (1,2)"`
 	Title          string    `gorm:"size:200;not null"`
 	DueDate        time.Time `gorm:"type:date;not null;index"`
@@ -183,10 +187,11 @@ type File struct {
 
 // StorageDeletion survives removal of the file metadata and also covers avatars.
 type StorageDeletion struct {
+	SchoolID uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:uq_storage_deletions_school_key,priority:1;index:idx_storage_school_retry,priority:1" json:"-"`
 	IDModel
-	ObjectKey   string    `gorm:"not null;uniqueIndex;check:object_key <> ''" json:"-"`
+	ObjectKey   string    `gorm:"not null;uniqueIndex:uq_storage_deletions_school_key,priority:2;check:object_key <> ''" json:"-"`
 	Attempts    int       `gorm:"not null;default:0"`
-	NextRetryAt time.Time `gorm:"not null;default:CURRENT_TIMESTAMP;index"`
+	NextRetryAt time.Time `gorm:"not null;default:CURRENT_TIMESTAMP;index:idx_storage_school_retry,priority:2"`
 	CreatedAt   time.Time `gorm:"not null"`
 }
 

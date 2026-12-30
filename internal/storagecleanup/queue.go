@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -26,10 +27,19 @@ const deleteTimeout = 10 * time.Second
 // Transaction records deletions together with the metadata change. freshKey,
 // if present, belongs to a new upload that must be discarded on rejection.
 func Transaction(ctx context.Context, db *gorm.DB, store Remover, freshKey string, change func(*gorm.DB, Enqueue) error) error {
+	schoolID := tenant.ID(ctx)
+	if schoolID == uuid.Nil {
+		return tenant.ErrMissing
+	}
 	var ids []uuid.UUID
 	add := func(tx *gorm.DB, key string) error {
-		job := model.StorageDeletion{ObjectKey: key}
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "object_key"}}, DoNothing: true}).Create(&job)
+		if checker, ok := store.(interface{ CheckStorage(context.Context) error }); ok {
+			if err := checker.CheckStorage(ctx); err != nil {
+				return err
+			}
+		}
+		job := model.StorageDeletion{SchoolID: schoolID, ObjectKey: key}
+		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "school_id"}, {Name: "object_key"}}, DoNothing: true}).Create(&job)
 		if result.Error != nil {
 			return fmt.Errorf("queue storage deletion: %w", result.Error)
 		}
@@ -106,10 +116,10 @@ func Drain(ctx context.Context, db *gorm.DB, store Remover, limit int) (int, err
 func processOne(ctx context.Context, db *gorm.DB, store Remover, id uuid.UUID) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
 	defer cancel()
-	db = db.WithContext(ctx)
+	db = tenant.DB(db, ctx)
 	// The single UPDATE commits the lease before any storage I/O. If a
 	// worker crashes, the same job becomes eligible again after one minute.
-	candidate := db.Model(&model.StorageDeletion{}).Select("uuid").
+	candidate := tenant.Direct(db).Model(&model.StorageDeletion{}).Select("uuid").
 		Where("next_retry_at <= CURRENT_TIMESTAMP").
 		Order("next_retry_at, uuid").Limit(1).
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
@@ -122,10 +132,10 @@ func processOne(ctx context.Context, db *gorm.DB, store Remover, id uuid.UUID) (
 	}
 	result := db.Raw(`UPDATE storage_deletions
 		SET attempts = attempts + 1, next_retry_at = CURRENT_TIMESTAMP + interval '1 minute'
-		WHERE uuid = (?) RETURNING uuid, object_key, attempts,
-			EXISTS (SELECT 1 FROM files WHERE status <> 'trashed' AND object_key = storage_deletions.object_key)
-			OR EXISTS (SELECT 1 FROM accounts WHERE avatar_key <> '' AND avatar_key = storage_deletions.object_key)
-			AS in_use`, candidate).Scan(&job)
+		WHERE school_id=? AND uuid = (?) RETURNING uuid, school_id, object_key, attempts,
+			EXISTS (SELECT 1 FROM files JOIN topics ON topics.uuid=files.topic_uuid WHERE topics.school_id=storage_deletions.school_id AND files.status <> 'trashed' AND object_key = storage_deletions.object_key)
+			OR EXISTS (SELECT 1 FROM accounts WHERE school_id=storage_deletions.school_id AND avatar_key <> '' AND avatar_key = storage_deletions.object_key)
+			AS in_use`, tenant.ID(ctx), candidate).Scan(&job)
 	if result.Error != nil {
 		return false, fmt.Errorf("claim storage deletion: %w", result.Error)
 	}
@@ -135,12 +145,12 @@ func processOne(ctx context.Context, db *gorm.DB, store Remover, id uuid.UUID) (
 	if job.InUse {
 		return true, fmt.Errorf("storage deletion %s still has a live reference", job.ID)
 	}
-	if err := store.Trash(ctx, job.ObjectKey); err != nil {
+	if err := store.Trash(tenant.WithSchool(ctx, job.SchoolID), job.ObjectKey); err != nil {
 		return true, fmt.Errorf("delete object for job %s (attempt %d): %w", job.ID, job.Attempts, err)
 	}
 	// A crash between Trash and this acknowledgement is safe: both stores
 	// treat deleting an already absent key as success.
-	if err := db.Where("uuid = ? AND attempts = ?", job.ID, job.Attempts).Delete(&model.StorageDeletion{}).Error; err != nil {
+	if err := tenant.Direct(db).Where("uuid = ? AND attempts = ?", job.ID, job.Attempts).Delete(&model.StorageDeletion{}).Error; err != nil {
 		return true, fmt.Errorf("acknowledge storage deletion: %w", err)
 	}
 	return true, nil

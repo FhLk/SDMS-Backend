@@ -92,7 +92,7 @@ func TestAdminInsightsAuthorizationAndFilters(t *testing.T) {
 func TestAdminHTTPFlowWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
 	users := admin.NewUserService(db)
-	owner, err := users.CreateUser(context.Background(), admin.CreateUserInput{Username: "admin", FirstName: "Verified Admin", Password: "admin-password", IsAdmin: true})
+	owner, err := users.CreateUser(testutil.MainContext(), admin.CreateUserInput{Username: "admin", FirstName: "Verified Admin", Password: "admin-password", IsAdmin: true})
 	if err != nil {
 		t.Fatal(err)
 	}

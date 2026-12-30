@@ -20,6 +20,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/migration"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/FhLk/SDMS-Backend/internal/upload"
 	"github.com/google/uuid"
@@ -73,6 +74,17 @@ func main() {
 		log.Fatal(err)
 	}
 	defer sqlDB.Close()
+	if *isolated && !*cleanup {
+		if err := migration.Up(db, time.Now()); err != nil {
+			log.Fatal(err)
+		}
+	}
+	var mainSchool model.School
+	if err := db.Where("code=?", "main").Take(&mainSchool).Error; err != nil {
+		log.Fatal(err)
+	}
+	ctx = tenant.WithSchool(ctx, mainSchool.ID)
+	db = db.WithContext(ctx)
 	if *cleanup {
 		if err := removeFixtures(ctx, db, cfg, *run); err != nil {
 			log.Fatal(err)
@@ -99,7 +111,7 @@ func main() {
 				if year.Year < 2900 || year.Year > 2998 || year.ID == uuid.Nil {
 					log.Fatal("unsafe fixture academic year")
 				}
-				if err := db.Where("uuid=? AND year=? AND is_current=false AND NOT EXISTS (SELECT 1 FROM topics WHERE academic_year_uuid=academic_years.uuid)", year.ID, year.Year).Delete(&model.AcademicYear{}).Error; err != nil {
+				if err := tenant.Direct(db).Where("uuid=? AND year=? AND is_current=false AND NOT EXISTS (SELECT 1 FROM topics WHERE academic_year_uuid=academic_years.uuid)", year.ID, year.Year).Delete(&model.AcademicYear{}).Error; err != nil {
 					log.Fatal(err)
 				}
 			}
@@ -127,7 +139,7 @@ func main() {
 		}
 		headCredential.ID = head.ID.String()
 		credentials = append(credentials, headCredential)
-		division := model.Division{Code: "a" + (*run)[:7], Name: "API AUDIT " + *run + " division", ShortName: "API Audit", SortOrder: 100}
+		division := model.Division{SchoolID: tenant.ID(ctx), Code: "a" + (*run)[:7], Name: "API AUDIT " + *run + " division", ShortName: "API Audit", SortOrder: 100}
 		if err := db.Create(&division).Error; err != nil {
 			log.Fatal(err)
 		}
@@ -148,13 +160,10 @@ func main() {
 		}
 	}
 	if *isolated {
-		if err := migration.Up(db, time.Now()); err != nil {
-			log.Fatal(err)
-		}
 		credentials = append(credentials, credential{Username: "test.head", Password: credentials[2].Password, Role: "division_head"})
 		for i := range credentials {
 			var user model.User
-			query := db.Where("username=?", credentials[i].Username).Limit(1).Find(&user)
+			query := tenant.Direct(db).Where("username=?", credentials[i].Username).Limit(1).Find(&user)
 			if query.Error != nil {
 				log.Fatal(query.Error)
 			}
@@ -184,7 +193,7 @@ func main() {
 	profiles := map[string]model.User{}
 	for _, c := range credentials {
 		var user model.User
-		if err := db.Where("username=? AND deactivated_at IS NULL", c.Username).Take(&user).Error; err != nil {
+		if err := tenant.Direct(db).Where("username=? AND deactivated_at IS NULL", c.Username).Take(&user).Error; err != nil {
 			log.Fatal(err)
 		}
 		if user.IsAdmin != (c.Role == "admin") || user.IsExec != (c.Role == "executive") {
@@ -201,11 +210,11 @@ func main() {
 		log.Fatal("missing audit administrator")
 	}
 	var divisions []model.Division
-	if err := db.Order("sort_order").Find(&divisions).Error; err != nil {
+	if err := tenant.Direct(db).Order("sort_order").Find(&divisions).Error; err != nil {
 		log.Fatal(err)
 	}
 	var current model.AcademicYear
-	if err := db.Where("is_current=true").Take(&current).Error; err != nil {
+	if err := tenant.Direct(db).Where("is_current=true").Take(&current).Error; err != nil {
 		log.Fatal(err)
 	}
 	fields := []topic.FieldInput{
@@ -262,7 +271,7 @@ func main() {
 
 func removeFixtures(ctx context.Context, db *gorm.DB, cfg config.Config, run string) error {
 	var works []model.Topic
-	if err := db.WithContext(ctx).Where("title LIKE ?", "API AUDIT "+run+" %").Find(&works).Error; err != nil {
+	if err := tenant.Direct(db.WithContext(ctx)).Where("title LIKE ?", "API AUDIT "+run+" %").Find(&works).Error; err != nil {
 		return err
 	}
 	ids := []uuid.UUID{}
@@ -271,17 +280,10 @@ func removeFixtures(ctx context.Context, db *gorm.DB, cfg config.Config, run str
 	}
 	if len(ids) > 0 {
 		var files []model.File
-		if err := db.Where("topic_uuid IN ?", ids).Find(&files).Error; err != nil {
+		if err := tenant.TopicChild(db).Where("topic_uuid IN ?", ids).Find(&files).Error; err != nil {
 			return err
 		}
-		var store upload.ObjectStore
-		if len(files) > 0 {
-			var err error
-			store, err = upload.NewObjectStore(ctx, cfg.Uploads)
-			if err != nil {
-				return err
-			}
-		}
+		store := upload.NewResolver(db, cfg.Uploads)
 		if err := storagecleanup.Transaction(ctx, db, store, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 			for _, file := range files {
 				if err := enqueue(file.ObjectKey); err != nil {
@@ -293,7 +295,11 @@ func removeFixtures(ctx context.Context, db *gorm.DB, cfg config.Config, run str
 				if _, ok := table.(*model.Topic); ok {
 					column = "uuid"
 				}
-				if err := tx.Where(column+" IN ?", ids).Delete(table).Error; err != nil {
+				scope := tenant.TopicChild
+				if column == "uuid" {
+					scope = tenant.Direct
+				}
+				if err := scope(tx).Where(column+" IN ?", ids).Delete(table).Error; err != nil {
 					return err
 				}
 			}
@@ -303,17 +309,17 @@ func removeFixtures(ctx context.Context, db *gorm.DB, cfg config.Config, run str
 		}
 	}
 	var users []model.User
-	if err := db.Where("code=? AND name=? AND NOT EXISTS (SELECT 1 FROM topics WHERE topics.division_uuid=divisions.uuid)", "a"+run[:7], "API AUDIT "+run+" division").Delete(&model.Division{}).Error; err != nil {
+	if err := tenant.Direct(db).Where("code=? AND name=? AND NOT EXISTS (SELECT 1 FROM topics WHERE topics.division_uuid=divisions.uuid)", "a"+run[:7], "API AUDIT "+run+" division").Delete(&model.Division{}).Error; err != nil {
 		return err
 	}
-	if err := db.Where("username LIKE ?", "audit."+run+".%").Find(&users).Error; err != nil {
+	if err := tenant.Direct(db).Where("username LIKE ?", "audit."+run+".%").Find(&users).Error; err != nil {
 		return err
 	}
 	for _, user := range users {
-		if err := db.Delete(&model.Session{}, "user_uuid=?", user.ID).Error; err != nil {
+		if err := tenant.Session(db).Delete(&model.Session{}, "user_uuid=?", user.ID).Error; err != nil {
 			return err
 		}
-		if err := db.Delete(&model.User{}, "uuid=?", user.ID).Error; err != nil {
+		if err := tenant.Direct(db).Delete(&model.User{}, "uuid=?", user.ID).Error; err != nil {
 			return err
 		}
 	}

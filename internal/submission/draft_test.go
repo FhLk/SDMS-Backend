@@ -1,20 +1,20 @@
 package submission
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"testing"
+
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/google/uuid"
-	"sync"
-	"testing"
 )
 
 func TestDraftConcurrentSaveAndAssignmentRemovalWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	users := []model.User{{Username: "teacher-one", FirstName: "One", PasswordHash: "test"}, {Username: "teacher-two", FirstName: "Two", PasswordHash: "test"}}
 	if err := db.Create(&users).Error; err != nil {
 		t.Fatal(err)

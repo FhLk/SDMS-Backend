@@ -68,10 +68,7 @@ func main() {
 	userAdminService := admin.NewUserService(db)
 	organizationAdminService := admin.NewOrganizationService(db)
 	topicService := topic.NewService(db)
-	objectStore, err := upload.NewObjectStore(runtimeContext, cfg.Uploads)
-	if err != nil {
-		log.Fatalf("application startup failed: create upload storage: %v", err)
-	}
+	objectStore := upload.NewResolver(db, cfg.Uploads)
 	uploadService := upload.NewService(db, objectStore, cfg.Uploads.StagedTTL)
 	submissionService := submission.NewService(db, objectStore)
 	homeService := home.NewService(db)

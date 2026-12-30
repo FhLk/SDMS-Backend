@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -39,6 +40,7 @@ type LoginResult struct {
 
 // Profile contains the user and organization data returned by GET /api/me.
 type Profile struct {
+	School        model.School
 	User          model.User
 	Divisions     []model.Division
 	HeadDivisions []model.Division
@@ -96,7 +98,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	expiresAt := now.Add(s.sessionTTL)
-	token, err := s.signSession(user.ID, sessionID, now, expiresAt)
+	token, err := s.signSession(user.ID, sessionID, user.SchoolID, now, expiresAt)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("sign session JWT: %w", err)
 	}
@@ -112,7 +114,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current model.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", user.ID).Take(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND school_id=?", user.ID, user.SchoolID).Take(&current).Error; err != nil {
 			return err
 		}
 		if current.DeactivatedAt != nil || current.PasswordHash != user.PasswordHash {
@@ -132,8 +134,9 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	if err != nil {
 		return nil
 	}
-	if err := s.db.WithContext(ctx).
-		Where(identity).
+	ctx = tenant.WithSchool(ctx, identity.SchoolID)
+	if err := tenant.Session(s.db.WithContext(ctx)).
+		Where(identity.Session).
 		Delete(&model.Session{}).Error; err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
@@ -148,28 +151,34 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (Profile, error
 		return Profile{}, ErrUnauthenticated
 	}
 
+	ctx = tenant.WithSchool(ctx, identity.SchoolID)
+	db := tenant.DB(s.db, ctx)
 	var session model.Session
-	query := s.db.WithContext(ctx).
-		Preload("User").
-		Where(identity).
+	query := tenant.Session(db).
+		Preload("User", tenant.Direct).
+		Where(identity.Session).
 		Limit(1).
 		Find(&session)
 	if query.Error != nil {
 		return Profile{}, fmt.Errorf("find session: %w", query.Error)
 	}
-	if query.RowsAffected == 0 || session.User.ID != identity.UserID {
+	if query.RowsAffected == 0 || session.User.ID != identity.UserID || session.User.SchoolID != identity.SchoolID {
 		return Profile{}, ErrUnauthenticated
 	}
 
 	now := s.now()
 	if !session.ExpiresAt.After(now) || session.User.DeactivatedAt != nil {
 		// Expired and deactivated sessions are removed eagerly when encountered.
-		_ = s.db.WithContext(ctx).Where("token_hash = ?", session.TokenHash).Delete(&model.Session{}).Error
+		_ = tenant.Session(db).Where("token_hash = ?", session.TokenHash).Delete(&model.Session{}).Error
 		return Profile{}, ErrUnauthenticated
 	}
 
+	var school model.School
+	if err := db.Where("id=?", identity.SchoolID).Take(&school).Error; err != nil {
+		return Profile{}, err
+	}
 	var divisions []model.Division
-	if err := s.db.WithContext(ctx).
+	if err := tenant.Direct(db).
 		Order("sort_order, code").
 		Find(&divisions).Error; err != nil {
 		return Profile{}, fmt.Errorf("list universal divisions: %w", err)
@@ -177,16 +186,15 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (Profile, error
 	session.User.Divisions = divisions
 
 	var headDivisions []model.Division
-	if err := s.db.WithContext(ctx).
-		Where("head_user_uuid = ?", session.UserID).
-		Order("sort_order").
-		Find(&headDivisions).Error; err != nil {
-		return Profile{}, fmt.Errorf("find headed divisions: %w", err)
+	for _, division := range divisions {
+		if division.HeadUserID != nil && *division.HeadUserID == session.UserID {
+			headDivisions = append(headDivisions, division)
+		}
 	}
 
 	// Avoid a database write on every request while keeping LastSeenAt useful.
 	if now.Sub(session.LastSeenAt) >= 5*time.Minute {
-		if err := s.db.WithContext(ctx).Model(&model.Session{}).
+		if err := tenant.Session(db).Model(&model.Session{}).
 			Where("token_hash = ?", session.TokenHash).
 			UpdateColumn("last_seen_at", now).Error; err != nil {
 			return Profile{}, fmt.Errorf("update session activity: %w", err)
@@ -194,6 +202,7 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (Profile, error
 	}
 
 	return Profile{
+		School:        school,
 		User:          session.User,
 		Divisions:     divisions,
 		HeadDivisions: headDivisions,

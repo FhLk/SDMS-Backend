@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -162,7 +163,7 @@ func (s *Service) List(ctx context.Context, input ListInput) (Portfolio, error) 
 	}
 
 	portfolio := Portfolio{Years: make([]YearGroup, 0)}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		rows, err := listSubmissionRows(filterScope(tx, input.Semester, input.Division), input.UserID, input.Year, query)
 		if err != nil {
 			return err
@@ -190,18 +191,23 @@ func (s *Service) OpenArchive(ctx context.Context, input ArchiveInput) (Archive,
 		return Archive{}, ErrStorageUnavailable
 	}
 
-	files, err := listArchiveFiles(filterScope(s.db.WithContext(ctx), input.Semester, input.Division), input.UserID, input.Year)
+	files, err := listArchiveFiles(filterScope(tenant.DB(s.db, ctx), input.Semester, input.Division), input.UserID, input.Year)
 	if err != nil {
 		return Archive{}, err
 	}
 
+	if checker, ok := s.store.(interface{ CheckStorage(context.Context) error }); ok {
+		if err := checker.CheckStorage(ctx); err != nil {
+			return Archive{}, err
+		}
+	}
 	filename := "sdms-files-all.zip"
 	if input.Year != nil {
 		filename = fmt.Sprintf("sdms-files-%d.zip", *input.Year)
 	}
 	return Archive{
 		Filename: filename,
-		Content:  newArchiveStream(s.store, files),
+		Content:  newArchiveStream(ctx, s.store, files),
 	}, nil
 }
 
@@ -260,7 +266,7 @@ func filterScope(db *gorm.DB, semester *int16, division string) *gorm.DB {
 
 func listSubmissionRows(db *gorm.DB, userID uuid.UUID, year *int16, search string) ([]submissionRow, error) {
 	rows := make([]submissionRow, 0)
-	query := db.Table("submissions").
+	query := db.Table("submissions").Where("topics.school_id=?", tenant.School(db)).
 		Select(`
 			submissions.uuid AS submission_uuid,
 			submissions.topic_uuid,
@@ -312,7 +318,7 @@ func listSubmissionFiles(db *gorm.DB, submissionIDs []uuid.UUID) ([]submissionFi
 	if len(submissionIDs) == 0 {
 		return rows, nil
 	}
-	err := db.Table("files").
+	err := tenant.TopicChild(db).Table("files").
 		Select(`
 			files.submission_uuid,
 			files.uuid AS file_uuid,
@@ -333,7 +339,7 @@ func listSubmissionFiles(db *gorm.DB, submissionIDs []uuid.UUID) ([]submissionFi
 
 func listArchiveFiles(db *gorm.DB, userID uuid.UUID, year *int16) ([]archiveFileRow, error) {
 	rows := make([]archiveFileRow, 0)
-	query := db.Table("files").
+	query := db.Table("files").Where("topics.school_id=?", tenant.School(db)).
 		Select(`
 			files.uuid AS file_uuid,
 			files.object_key,
@@ -447,9 +453,9 @@ func (r *archiveReadCloser) Close() error {
 	return r.PipeReader.Close()
 }
 
-func newArchiveStream(store objectReader, files []archiveFileRow) io.ReadCloser {
+func newArchiveStream(ctx context.Context, store objectReader, files []archiveFileRow) io.ReadCloser {
 	reader, writer := io.Pipe()
-	streamContext, cancel := context.WithCancel(context.Background())
+	streamContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stream := &archiveReadCloser{PipeReader: reader, cancel: cancel}
 
 	go func() {

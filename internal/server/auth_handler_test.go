@@ -13,6 +13,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -32,7 +33,12 @@ func (f fakeAuthService) Logout(ctx context.Context, token string) error {
 }
 
 func (f fakeAuthService) CurrentUser(ctx context.Context, token string) (auth.Profile, error) {
-	return f.currentUser(ctx, token)
+	profile, err := f.currentUser(ctx, token)
+	if profile.User.ID != uuid.Nil && profile.User.SchoolID == uuid.Nil {
+		profile.User.SchoolID = testutil.MainID
+	}
+	profile.School.ID = profile.User.SchoolID
+	return profile, err
 }
 
 func TestLoginSetsSecureHTTPOnlySessionCookie(t *testing.T) {

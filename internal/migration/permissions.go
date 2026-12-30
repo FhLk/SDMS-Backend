@@ -59,6 +59,12 @@ func RuntimePrivileges(db *gorm.DB, role string) error {
 			if err := statement.Parse(value); err != nil {
 				return fmt.Errorf("resolve runtime table: %w", err)
 			}
+			if statement.Table == "schools" {
+				if err := tx.Exec("GRANT SELECT ON TABLE " + pgx.Identifier{schema, "schools"}.Sanitize() + " TO " + quotedRole).Error; err != nil {
+					return err
+				}
+				continue
+			}
 			if statement.Table != "audit_logs" {
 				mutable = append(mutable, pgx.Identifier{schema, statement.Table}.Sanitize())
 			}

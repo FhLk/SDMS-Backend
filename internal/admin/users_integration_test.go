@@ -1,31 +1,21 @@
 package admin
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestUserServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	// ครอบ test ด้วย transaction แล้ว rollback เพื่อไม่ให้ข้อมูลทดสอบค้างในฐานจริง.
 	tx := db.Begin()
 	if tx.Error != nil {
@@ -43,7 +33,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 
 	service := NewUserService(tx)
 	username := "be05." + uuid.NewString()[:8]
-	created, err := service.CreateUser(context.Background(), CreateUserInput{
+	created, err := service.CreateUser(testutil.MainContext(), CreateUserInput{
 		Username: username,
 		Password: "old-password",
 		FullName: "ผู้ใช้ทดสอบ BE-05",
@@ -58,7 +48,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 		t.Fatal("created password is not a bcrypt hash of the supplied password")
 	}
 
-	_, err = service.CreateUser(context.Background(), CreateUserInput{
+	_, err = service.CreateUser(testutil.MainContext(), CreateUserInput{
 		Username: username,
 		Password: "other-password",
 		FullName: "ชื่อซ้ำ",
@@ -101,7 +91,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 
 	createIntegrationSession(t, tx, created.ID, "a")
 	inactive := false
-	updated, err := service.UpdateUser(context.Background(), created.ID, UpdateUserInput{IsActive: &inactive})
+	updated, err := service.UpdateUser(testutil.MainContext(), created.ID, UpdateUserInput{IsActive: &inactive})
 	if err != nil {
 		t.Fatalf("UpdateUser(deactivate) error = %v", err)
 	}
@@ -113,7 +103,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 	assertIntegrationRowCount(t, tx, &model.TopicAssignee{}, "user_uuid = ?", created.ID, 1)
 
 	createIntegrationSession(t, tx, created.ID, "b")
-	if err := service.ResetPassword(context.Background(), created.ID, "new-password"); err != nil {
+	if err := service.ResetPassword(testutil.MainContext(), created.ID, "new-password"); err != nil {
 		t.Fatalf("ResetPassword() error = %v", err)
 	}
 	assertIntegrationSessionCount(t, tx, created.ID, 0)
@@ -129,7 +119,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 		t.Fatal("old password still matches after reset")
 	}
 
-	users, err := service.ListUsers(context.Background())
+	users, err := service.ListUsers(testutil.MainContext())
 	if err != nil {
 		t.Fatalf("ListUsers() error = %v", err)
 	}
@@ -143,7 +133,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 	if !found {
 		t.Fatal("ListUsers() did not return the created user")
 	}
-	activeUsers, err := service.ListActiveUsers(context.Background())
+	activeUsers, err := service.ListActiveUsers(testutil.MainContext())
 	if err != nil {
 		t.Fatalf("ListActiveUsers() error = %v", err)
 	}
@@ -155,15 +145,7 @@ func TestUserServiceWithPostgreSQL(t *testing.T) {
 }
 
 func TestUserImportServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	// ใช้ outer transaction แล้ว rollback หลัง test เพื่อพิสูจน์การบันทึกจริง
 	// โดยไม่ทิ้งบัญชีไว้ในฐานข้อมูลของผู้พัฒนา.
 	tx := db.Begin()
@@ -181,7 +163,7 @@ func TestUserImportServiceWithPostgreSQL(t *testing.T) {
 		firstUsername,
 		secondUsername,
 	)
-	result, err := service.ImportUsers(context.Background(), "users.csv", []byte(validCSV))
+	result, err := service.ImportUsers(testutil.MainContext(), "users.csv", []byte(validCSV))
 	if err != nil {
 		t.Fatalf("ImportUsers(valid) error = %v", err)
 	}
@@ -208,7 +190,7 @@ func TestUserImportServiceWithPostgreSQL(t *testing.T) {
 		atomicUsername,
 		invalidUsername,
 	)
-	_, err = service.ImportUsers(context.Background(), "users.csv", []byte(invalidCSV))
+	_, err = service.ImportUsers(testutil.MainContext(), "users.csv", []byte(invalidCSV))
 	var importErr *ImportValidationError
 	if !errors.As(err, &importErr) || len(importErr.Rows) == 0 {
 		t.Fatalf("ImportUsers(invalid) error = %v, want ImportValidationError", err)

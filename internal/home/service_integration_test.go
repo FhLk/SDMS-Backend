@@ -1,29 +1,20 @@
 package home
 
 import (
-	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestHomeServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -51,11 +42,11 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 	}
 	executiveProfile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: creator.ID}, IsExec: true}}
 	headProfile := auth.Profile{User: creator, HeadDivisions: []model.Division{divisions[0]}}
-	baseline, err := service.Get(context.Background(), executiveProfile)
+	baseline, err := service.Get(testutil.MainContext(), executiveProfile)
 	if err != nil {
 		t.Fatalf("Get(baseline) error = %v", err)
 	}
-	baselineFirstDivision, err := service.DivisionStats(context.Background(), divisions[0].Code, headProfile)
+	baselineFirstDivision, err := service.DivisionStats(testutil.MainContext(), divisions[0].Code, headProfile)
 	if err != nil {
 		t.Fatalf("DivisionStats(baseline) error = %v", err)
 	}
@@ -75,7 +66,7 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 	createHomeSubmission(t, tx, onTime.ID, teacher.ID, time.Date(2026, time.October, 13, 10, 0, 0, 0, bangkokLocation))
 	createHomeSubmission(t, tx, late.ID, teacher.ID, time.Date(2026, time.October, 13, 11, 0, 0, 0, bangkokLocation))
 
-	teacherDashboard, err := service.Get(context.Background(), auth.Profile{User: teacher})
+	teacherDashboard, err := service.Get(testutil.MainContext(), auth.Profile{User: teacher})
 	if err != nil {
 		t.Fatalf("Get(teacher) error = %v", err)
 	}
@@ -93,11 +84,11 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("teacher recent submissions = %+v", teacherDashboard.Personal.RecentSubmissions)
 	}
 
-	headDashboard, err := service.Get(context.Background(), headProfile)
+	headDashboard, err := service.Get(testutil.MainContext(), headProfile)
 	if err != nil || headDashboard.Overview == nil {
 		t.Fatalf("Get(head) overview = %v, error = %v", headDashboard.Overview, err)
 	}
-	adminDashboard, err := service.Get(context.Background(), auth.Profile{User: model.User{
+	adminDashboard, err := service.Get(testutil.MainContext(), auth.Profile{User: model.User{
 		IDModel: model.IDModel{ID: creator.ID},
 		IsAdmin: true,
 	}})
@@ -108,7 +99,7 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 		t.Fatal("admin-only overview is not nil")
 	}
 
-	executiveDashboard, err := service.Get(context.Background(), executiveProfile)
+	executiveDashboard, err := service.Get(testutil.MainContext(), executiveProfile)
 	if err != nil {
 		t.Fatalf("Get(executive) error = %v", err)
 	}
@@ -119,23 +110,23 @@ func TestHomeServiceWithPostgreSQL(t *testing.T) {
 		TopicCount: 6, RequiredCount: 5, SubmittedCount: 2, PendingCount: 2, OverdueCount: 1,
 	})
 
-	firstDivision, err := service.DivisionStats(context.Background(), divisions[0].Code, headProfile)
+	firstDivision, err := service.DivisionStats(testutil.MainContext(), divisions[0].Code, headProfile)
 	if err != nil {
 		t.Fatalf("DivisionStats(head own division) error = %v", err)
 	}
 	assertCountDelta(t, firstDivision.Counts, baselineFirstDivision.Counts, Counts{
 		TopicCount: 3, RequiredCount: 3, PendingCount: 2, OverdueCount: 1,
 	})
-	if _, err := service.DivisionStats(context.Background(), divisions[1].Code, headProfile); !errors.Is(err, ErrForbidden) {
+	if _, err := service.DivisionStats(testutil.MainContext(), divisions[1].Code, headProfile); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("DivisionStats(head other division) error = %v, want ErrForbidden", err)
 	}
-	if _, err := service.DivisionStats(context.Background(), divisions[0].Code, auth.Profile{User: teacher}); !errors.Is(err, ErrForbidden) {
+	if _, err := service.DivisionStats(testutil.MainContext(), divisions[0].Code, auth.Profile{User: teacher}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("DivisionStats(teacher) error = %v, want ErrForbidden", err)
 	}
-	if _, err := service.DivisionStats(context.Background(), divisions[1].Code, executiveProfile); err != nil {
+	if _, err := service.DivisionStats(testutil.MainContext(), divisions[1].Code, executiveProfile); err != nil {
 		t.Fatalf("DivisionStats(executive) error = %v", err)
 	}
-	if _, err := service.DivisionStats(context.Background(), "missing", executiveProfile); !errors.Is(err, ErrDivisionNotFound) {
+	if _, err := service.DivisionStats(testutil.MainContext(), "missing", executiveProfile); !errors.Is(err, ErrDivisionNotFound) {
 		t.Fatalf("DivisionStats(missing) error = %v, want ErrDivisionNotFound", err)
 	}
 }

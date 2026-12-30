@@ -11,6 +11,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -67,9 +68,9 @@ func (s *Service) ListPending(ctx context.Context, userID uuid.UUID) ([]PendingI
 		return nil, &ValidationError{Fields: []FieldViolation{{Field: "user_id", Message: "user UUID is required"}}}
 	}
 	var topics []model.Topic
-	err := s.db.WithContext(ctx).
-		Preload("Division").
-		Preload("AcademicYear").
+	err := tenant.Direct(tenant.DB(s.db, ctx)).
+		Preload("Division", tenant.Direct).
+		Preload("AcademicYear", tenant.Direct).
 		Joins("JOIN topic_assignees ON topic_assignees.topic_uuid = topics.uuid AND topic_assignees.user_uuid = ?", userID).
 		Joins("JOIN accounts ON accounts.uuid = topic_assignees.user_uuid AND accounts.is_admin = ?", false).
 		Where("topics.is_open = ?", true).
@@ -99,7 +100,7 @@ func (s *Service) GetMine(ctx context.Context, topicID, userID uuid.UUID) (Detai
 	if err := validateIdentity(topicID, userID); err != nil {
 		return Detail{}, err
 	}
-	db := s.db.WithContext(ctx)
+	db := tenant.DB(s.db, ctx)
 	topic, err := loadSubmissionTopic(db, topicID, false)
 	if err != nil {
 		return Detail{}, err
@@ -170,7 +171,7 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 				return fmt.Errorf("create submission: %w", err)
 			}
 		} else {
-			if err := tx.Model(current).Updates(map[string]any{
+			if err := tenant.TopicChild(tx).Model(current).Updates(map[string]any{
 				"values":     datatypes.JSON(encoded),
 				"updated_at": now,
 			}).Error; err != nil {
@@ -183,7 +184,7 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (Detail, error)
 		if err := reconcileFiles(tx, enqueue, current, topic.Fields, references); err != nil {
 			return err
 		}
-		if err := tx.Where("topic_uuid = ? AND user_uuid = ?", input.TopicID, input.UserID).Delete(&model.SubmissionDraft{}).Error; err != nil {
+		if err := tenant.TopicChild(tx).Where("topic_uuid = ? AND user_uuid = ?", input.TopicID, input.UserID).Delete(&model.SubmissionDraft{}).Error; err != nil {
 			return fmt.Errorf("clear submitted draft: %w", err)
 		}
 		loaded, err := loadDetail(tx, topic, input.UserID)
@@ -215,17 +216,17 @@ func validateIdentity(topicID, userID uuid.UUID) error {
 
 func loadSubmissionTopic(db *gorm.DB, topicID uuid.UUID, lock bool) (model.Topic, error) {
 	var topic model.Topic
-	query := db
+	query := tenant.Direct(db)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "SHARE"})
 	}
 	result := query.
-		Preload("Division").
-		Preload("AcademicYear").
+		Preload("Division", tenant.Direct).
+		Preload("AcademicYear", tenant.Direct).
 		Preload("Fields", func(fields *gorm.DB) *gorm.DB {
-			return fields.Where("hidden_at IS NULL").Order("position, uuid")
+			return tenant.TopicChild(fields).Where("hidden_at IS NULL").Order("position, uuid")
 		}).
-		Preload("Assignees").
+		Preload("Assignees", tenant.TopicChild).
 		Where("uuid = ?", topicID).
 		Limit(1).
 		Find(&topic)
@@ -240,12 +241,12 @@ func loadSubmissionTopic(db *gorm.DB, topicID uuid.UUID, lock bool) (model.Topic
 
 func ensureAssigned(db *gorm.DB, topicID, userID uuid.UUID, lock bool) error {
 	var assignee model.TopicAssignee
-	query := db
+	query := tenant.TopicChild(db)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	result := query.Where("topic_uuid = ? AND user_uuid = ?", topicID, userID).
-		Where("user_uuid IN (?)", db.Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
+		Where("user_uuid IN (?)", tenant.Direct(db).Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
 		Limit(1).Find(&assignee)
 	if result.Error != nil {
 		return fmt.Errorf("find submission assignee: %w", result.Error)
@@ -258,7 +259,7 @@ func ensureAssigned(db *gorm.DB, topicID, userID uuid.UUID, lock bool) error {
 
 func findSubmission(db *gorm.DB, topicID, userID uuid.UUID, lock bool) (*model.Submission, error) {
 	var submission model.Submission
-	query := db
+	query := tenant.TopicChild(db)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
@@ -281,7 +282,7 @@ func loadDetail(db *gorm.DB, topic model.Topic, userID uuid.UUID) (Detail, error
 		return Detail{Topic: topic}, nil
 	}
 	files := make([]model.File, 0)
-	if err := db.Where("submission_uuid = ? AND status = ?", submission.ID, model.FileAttached).
+	if err := tenant.TopicChild(db).Where("submission_uuid = ? AND status = ?", submission.ID, model.FileAttached).
 		Order("field_uuid, position, created_at, uuid").Find(&files).Error; err != nil {
 		return Detail{}, fmt.Errorf("list submission files: %w", err)
 	}
@@ -300,7 +301,7 @@ func validateFileReferences(db *gorm.DB, input UpsertInput, existing *model.Subm
 	sort.Slice(ids, func(left, right int) bool { return ids[left].String() < ids[right].String() })
 
 	var files []model.File
-	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+	if err := tenant.TopicChild(db).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("uuid IN ?", ids).Order("uuid").Find(&files).Error; err != nil {
 		return nil, fmt.Errorf("lock submitted files: %w", err)
 	}
@@ -353,7 +354,7 @@ func preserveHiddenValues(existing *model.Submission, activeFields []model.Topic
 
 func reconcileFiles(db *gorm.DB, enqueue storagecleanup.Enqueue, submission *model.Submission, activeFields []model.TopicField, references []fileReference) error {
 	currentFiles := make([]model.File, 0)
-	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+	if err := tenant.TopicChild(db).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("submission_uuid = ? AND status = ?", submission.ID, model.FileAttached).
 		Order("uuid").Find(&currentFiles).Error; err != nil {
 		return fmt.Errorf("lock attached submission files: %w", err)
@@ -378,14 +379,14 @@ func reconcileFiles(db *gorm.DB, enqueue storagecleanup.Enqueue, submission *mod
 		if err := enqueue(file.ObjectKey); err != nil {
 			return err
 		}
-		if err := db.Model(&model.File{}).Where("uuid = ?", file.ID).
+		if err := tenant.TopicChild(db).Model(&model.File{}).Where("uuid = ?", file.ID).
 			Update("status", model.FileTrashed).Error; err != nil {
 			return fmt.Errorf("mark removed submission file trashed: %w", err)
 		}
 	}
 
 	for _, reference := range references {
-		if err := db.Model(&model.File{}).Where("uuid = ?", reference.ID).
+		if err := tenant.TopicChild(db).Model(&model.File{}).Where("uuid = ?", reference.ID).
 			Updates(map[string]any{
 				"submission_uuid": submission.ID,
 				"status":          model.FileAttached,

@@ -19,7 +19,7 @@ import (
 
 func createUser(t *testing.T, db *gorm.DB, name string, isAdmin bool) model.User {
 	t.Helper()
-	user, err := admin.NewUserService(db).CreateUser(context.Background(), admin.CreateUserInput{
+	user, err := admin.NewUserService(db).CreateUser(testutil.MainContext(), admin.CreateUserInput{
 		Username: name, FirstName: name, Password: "test-password", IsAdmin: isAdmin,
 	})
 	if err != nil {
@@ -32,7 +32,7 @@ func TestLastActiveAdminAndAuditRollback(t *testing.T) {
 	db := testutil.PostgreSQL(t)
 	user := createUser(t, db, "only-admin", true)
 	service := admin.NewUserService(db)
-	ctx := audit.WithActor(context.Background(), user.ID, "Administrator")
+	ctx := audit.WithActor(testutil.MainContext(), user.ID, "Administrator")
 	no := false
 	for _, input := range []admin.UpdateUserInput{{IsAdmin: &no}, {IsActive: &no}, {IsAdmin: &no, IsActive: &no}} {
 		if _, err := service.UpdateUser(ctx, user.ID, input); !errors.Is(err, admin.ErrLastActiveAdmin) {
@@ -45,7 +45,7 @@ func TestLastActiveAdminAndAuditRollback(t *testing.T) {
 		t.Fatal("rejected updates must not create success audit entries")
 	}
 	dormant := createUser(t, db, "inactive-admin", true)
-	if _, err := service.UpdateUser(context.Background(), dormant.ID, admin.UpdateUserInput{IsActive: &no}); err != nil {
+	if _, err := service.UpdateUser(testutil.MainContext(), dormant.ID, admin.UpdateUserInput{IsActive: &no}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.UpdateUser(ctx, user.ID, admin.UpdateUserInput{IsAdmin: &no}); !errors.Is(err, admin.ErrLastActiveAdmin) {
@@ -105,7 +105,7 @@ func testConcurrentAdminRemoval(t *testing.T, deactivate bool) {
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	no := false
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(testutil.MainContext(), 10*time.Second)
 	defer cancel()
 	for _, id := range []uuid.UUID{first.ID, second.ID} {
 		go func(id uuid.UUID) {
@@ -167,7 +167,7 @@ func TestAuditMigrationPreservesExistingAccounts(t *testing.T) {
 			t.Fatalf("missing audit index %s", index)
 		}
 	}
-	page, err := admin.NewInsightsService(db).ListAuditLogs(context.Background(), admin.AuditFilter{})
+	page, err := admin.NewInsightsService(db).ListAuditLogs(testutil.MainContext(), admin.AuditFilter{})
 	if err != nil || page.Items == nil || len(page.Items) != 0 || page.NextCursor != nil {
 		t.Fatalf("empty audit history after migration: %+v, %v", page, err)
 	}
@@ -176,7 +176,7 @@ func TestAuditMigrationPreservesExistingAccounts(t *testing.T) {
 func TestAdministrationHistoryOverviewAndPagination(t *testing.T) {
 	db := testutil.PostgreSQL(t)
 	owner := createUser(t, db, "admin", true)
-	ctx := audit.WithActor(context.Background(), owner.ID, "Admin")
+	ctx := audit.WithActor(testutil.MainContext(), owner.ID, "Admin")
 	users := admin.NewUserService(db)
 	member := createUser(t, db, "teacher", false)
 	if err := users.ResetPassword(ctx, member.ID, "replacement-secret"); err != nil {

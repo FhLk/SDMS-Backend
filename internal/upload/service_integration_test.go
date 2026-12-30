@@ -18,19 +18,10 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/google/uuid"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 func TestUploadServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -65,7 +56,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 	}
 	topicService := topic.NewService(tx)
 	assigneeIDs := []uuid.UUID{user.ID}
-	createdTopic, err := topicService.Create(context.Background(), topic.CreateInput{
+	createdTopic, err := topicService.Create(testutil.MainContext(), topic.CreateInput{
 		DivisionID:  division.ID,
 		CreatedByID: user.ID,
 		Title:       "เอกสาร BE-11 " + suffix,
@@ -82,7 +73,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 
 	store := newMemoryStore()
 	service := NewService(tx, store, 24*time.Hour)
-	uploaded, err := service.Upload(context.Background(), UploadInput{
+	uploaded, err := service.Upload(testutil.MainContext(), UploadInput{
 		TopicID:      createdTopic.ID,
 		FieldID:      createdTopic.Fields[0].ID,
 		UploadedByID: user.ID,
@@ -115,7 +106,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("persisted file = %+v", persisted)
 	}
 
-	_, err = service.Upload(context.Background(), UploadInput{
+	_, err = service.Upload(testutil.MainContext(), UploadInput{
 		TopicID:      createdTopic.ID,
 		FieldID:      createdTopic.Fields[0].ID,
 		UploadedByID: outsider.ID,
@@ -128,7 +119,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("Upload(outsider) error = %v, want ErrNotAssignee", err)
 	}
 
-	downloadable, err := service.Upload(context.Background(), UploadInput{
+	downloadable, err := service.Upload(testutil.MainContext(), UploadInput{
 		TopicID:      createdTopic.ID,
 		FieldID:      createdTopic.Fields[0].ID,
 		UploadedByID: user.ID,
@@ -155,7 +146,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("attach download file: %v", err)
 	}
 
-	publicDownload, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: outsider})
+	publicDownload, err := service.Open(testutil.MainContext(), downloadable.ID, auth.Profile{User: outsider})
 	if err != nil {
 		t.Fatalf("Open(public file as authenticated outsider) error = %v", err)
 	}
@@ -173,21 +164,21 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 	if err := tx.Model(&model.Topic{}).Where("uuid = ?", createdTopic.ID).Update("is_secret", true).Error; err != nil {
 		t.Fatalf("make topic secret: %v", err)
 	}
-	if _, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: outsider}); !errors.Is(err, ErrFileForbidden) {
+	if _, err := service.Open(testutil.MainContext(), downloadable.ID, auth.Profile{User: outsider}); !errors.Is(err, ErrFileForbidden) {
 		t.Fatalf("Open(secret file as outsider) error = %v, want ErrFileForbidden", err)
 	}
-	if _, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: model.User{
+	if _, err := service.Open(testutil.MainContext(), downloadable.ID, auth.Profile{User: model.User{
 		IDModel: model.IDModel{ID: outsider.ID},
 		IsAdmin: true,
 	}}); !errors.Is(err, ErrFileForbidden) {
 		t.Fatalf("Open(secret file as admin only) error = %v, want ErrFileForbidden", err)
 	}
-	ownerDownload, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: user})
+	ownerDownload, err := service.Open(testutil.MainContext(), downloadable.ID, auth.Profile{User: user})
 	if err != nil {
 		t.Fatalf("Open(secret own file) error = %v", err)
 	}
 	_ = ownerDownload.Content.Close()
-	executiveDownload, err := service.Open(context.Background(), downloadable.ID, auth.Profile{User: model.User{
+	executiveDownload, err := service.Open(testutil.MainContext(), downloadable.ID, auth.Profile{User: model.User{
 		IDModel: model.IDModel{ID: outsider.ID},
 		IsExec:  true,
 	}})
@@ -195,14 +186,14 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("Open(secret file as executive) error = %v", err)
 	}
 	_ = executiveDownload.Content.Close()
-	if _, err := service.Open(context.Background(), uploaded.ID, auth.Profile{User: user}); !errors.Is(err, ErrFileNotFound) {
+	if _, err := service.Open(testutil.MainContext(), uploaded.ID, auth.Profile{User: user}); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("Open(staged file) error = %v, want ErrFileNotFound", err)
 	}
 
-	if err := service.Delete(context.Background(), uploaded.ID, outsider.ID); !errors.Is(err, ErrFileForbidden) {
+	if err := service.Delete(testutil.MainContext(), uploaded.ID, outsider.ID); !errors.Is(err, ErrFileForbidden) {
 		t.Fatalf("Delete(outsider) error = %v, want ErrFileForbidden", err)
 	}
-	if err := service.Delete(context.Background(), uploaded.ID, user.ID); err != nil {
+	if err := service.Delete(testutil.MainContext(), uploaded.ID, user.ID); err != nil {
 		t.Fatalf("Delete(owner) error = %v", err)
 	}
 	if store.wasTrashed(uploaded.ObjectKey) {
@@ -215,7 +206,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("status after Delete = %q, want trashed", persisted.Status)
 	}
 
-	expired, err := service.Upload(context.Background(), UploadInput{
+	expired, err := service.Upload(testutil.MainContext(), UploadInput{
 		TopicID:      createdTopic.ID,
 		FieldID:      createdTopic.Fields[0].ID,
 		UploadedByID: user.ID,
@@ -233,7 +224,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 		Update("created_at", fixedNow.Add(-25*time.Hour)).Error; err != nil {
 		t.Fatalf("age staged upload: %v", err)
 	}
-	cleaned, err := service.CleanupExpired(context.Background())
+	cleaned, err := service.CleanupExpired(testutil.MainContext())
 	if err != nil {
 		t.Fatalf("CleanupExpired() error = %v", err)
 	}
@@ -247,7 +238,7 @@ func TestUploadServiceWithPostgreSQL(t *testing.T) {
 }
 
 func TestCommittedStagedDeletionAndExpiry(t *testing.T) {
-	ctx := t.Context()
+	ctx := testutil.MainContext()
 	db := testutil.PostgreSQL(t)
 	user := model.User{Username: "staged-owner", FirstName: "Owner", PasswordHash: "test"}
 	if err := db.Create(&user).Error; err != nil {

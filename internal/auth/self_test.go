@@ -1,20 +1,20 @@
 package auth
 
 import (
-	"context"
 	"errors"
-	"github.com/FhLk/SDMS-Backend/internal/model"
-	"github.com/FhLk/SDMS-Backend/internal/testutil"
-	"golang.org/x/crypto/bcrypt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestSelfAccountTransactionsWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("old-password"), bcrypt.DefaultCost)
 	user := model.User{Username: "teacher", FirstName: "ชื่อเดิม", PasswordHash: string(hash)}
 	if err := db.Create(&user).Error; err != nil {

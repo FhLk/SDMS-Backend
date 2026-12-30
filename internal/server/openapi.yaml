@@ -1403,7 +1403,7 @@ components:
   securitySchemes:
     cookieAuth:
       type: apiKey
-      description: Signed session JWT set by login. Send it only as a cookie.
+      description: Signed JWT with school_id from the account. The server checks the session and account on every request. Client-supplied school selectors are never used.
       in: cookie
       name: sdms_session
 
@@ -1769,8 +1769,15 @@ components:
             sort_order: {type: integer, format: int32}
     CurrentUser:
       type: object
-      required: [user_id, username, prefix, first_name, last_name, full_name, avatar_url, role, is_exec, is_admin, divisions, head_divisions]
+      required: [user_id, username, prefix, first_name, last_name, full_name, avatar_url, role, is_exec, is_admin, divisions, head_divisions, school]
       properties:
+        school:
+          type: object
+          readOnly: true
+          required: [code, name]
+          properties:
+            code: {type: string, example: main}
+            name: {type: string, example: โรงเรียนหลัก}
         user_id: {type: string, format: uuid}
         username: {type: string}
         prefix: {type: string}
@@ -1788,7 +1795,7 @@ components:
         is_admin: {type: boolean}
         divisions:
           type: array
-          description: All system divisions; personnel membership is universal.
+          description: All divisions of the authenticated school.
           items: {$ref: '#/components/schemas/Division'}
         head_divisions:
           type: array
@@ -1811,7 +1818,7 @@ components:
         full_name: {type: string}
         divisions:
           type: array
-          description: All system divisions; personnel membership is universal.
+          description: All divisions of the authenticated school.
           items: {$ref: '#/components/schemas/Division'}
         is_topic_assignee_eligible:
           type: boolean
@@ -2243,7 +2250,7 @@ components:
         is_active: {type: boolean}
         divisions:
           type: array
-          description: All system divisions; personnel membership is universal.
+          description: All divisions of the authenticated school.
           items: {$ref: '#/components/schemas/Division'}
         deactivated_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}

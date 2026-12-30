@@ -17,7 +17,7 @@ func (f removeFunc) Trash(ctx context.Context, key string) error { return f(ctx,
 
 func TestRetryAfterPartialStorageFailure(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := t.Context()
+	ctx := testutil.MainContext()
 	calls := map[string]int{}
 	store := removeFunc(func(_ context.Context, key string) error {
 		calls[key]++
@@ -59,7 +59,7 @@ func TestRetryAfterPartialStorageFailure(t *testing.T) {
 
 func TestConcurrentCleanupAfterRestart(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := t.Context()
+	ctx := testutil.MainContext()
 	// Simulate a crash between commit and the first storage request.
 	if err := Transaction(ctx, db, nil, "", func(_ *gorm.DB, enqueue Enqueue) error {
 		return enqueue("committed")
@@ -103,7 +103,7 @@ func TestConcurrentCleanupAfterRestart(t *testing.T) {
 
 func TestRollbackAndLiveAvatarProtection(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := t.Context()
+	ctx := testutil.MainContext()
 	account := model.User{Username: "owner", PasswordHash: "test", FirstName: "Owner", AvatarKey: "live"}
 	if err := db.Create(&account).Error; err != nil {
 		t.Fatal(err)

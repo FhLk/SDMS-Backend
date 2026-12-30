@@ -13,6 +13,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/authorization"
 	"github.com/FhLk/SDMS-Backend/internal/executive"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -77,7 +78,7 @@ func resolve(tx *gorm.DB, profile auth.Profile, code string) (model.Division, er
 		return model.Division{}, ErrForbidden
 	}
 	var division model.Division
-	if err := tx.Where("code = ?", strings.ToLower(strings.TrimSpace(code))).Take(&division).Error; err != nil {
+	if err := tenant.Direct(tx).Where("code = ?", strings.ToLower(strings.TrimSpace(code))).Take(&division).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return division, ErrNotFound
 		}
@@ -123,14 +124,14 @@ func (s *Service) Dashboard(ctx context.Context, profile auth.Profile, code stri
 	today := now.In(bangkok).Format("2006-01-02")
 	through := now.In(bangkok).AddDate(0, 0, filter.NearDueDays).Format("2006-01-02")
 	result := Dashboard{GeneratedAt: now, NearDueDays: filter.NearDueDays, Topics: make([]Topic, 0)}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		division, err := resolve(tx, profile, code)
 		if err != nil {
 			return err
 		}
 		result.Division = executive.Division{ID: division.ID, Code: division.Code, Name: division.Name, ShortName: division.ShortName}
 		var year model.AcademicYear
-		query := tx
+		query := tenant.Direct(tx)
 		if filter.Year == nil {
 			query = query.Where("is_current")
 		} else {
@@ -147,7 +148,7 @@ func (s *Service) Dashboard(ctx context.Context, profile auth.Profile, code stri
 		}
 		result.Period = executive.Period{Year: year.Year, Semester: filter.Semester}
 		base := func() *gorm.DB {
-			q := tx.Table("topics AS t").Where("t.division_uuid = ? AND t.academic_year_uuid = ? AND t.is_open", division.ID, year.ID).
+			q := tenant.Direct(tx).Table("topics AS t").Where("t.division_uuid = ? AND t.academic_year_uuid = ? AND t.is_open", division.ID, year.ID).
 				Joins("LEFT JOIN topic_assignees AS a ON a.topic_uuid = t.uuid").
 				Joins("LEFT JOIN submissions AS s ON s.topic_uuid = a.topic_uuid AND s.user_uuid = a.user_uuid")
 			if filter.Semester != nil {
@@ -216,12 +217,12 @@ func (s *Service) AuditLogs(ctx context.Context, profile auth.Profile, code stri
 		return AuditPage{}, ErrInvalidFilter
 	}
 	result := AuditPage{Items: make([]model.AuditLog, 0)}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		division, err := resolve(tx, profile, code)
 		if err != nil {
 			return err
 		}
-		q := tx.Where("resource = ?", "topic").Where(`metadata->>'division_uuid' = ? OR
+		q := tenant.Direct(tx).Where("resource = ?", "topic").Where(`metadata->>'division_uuid' = ? OR
 			(NOT jsonb_exists(metadata, 'division_uuid') AND EXISTS (SELECT 1 FROM topics t WHERE t.uuid = audit_logs.target_uuid AND t.division_uuid = ?))`, division.ID.String(), division.ID)
 		if action != "" {
 			q = q.Where("action = ?", action)

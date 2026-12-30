@@ -4,6 +4,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/apperror"
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/auth"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 )
@@ -31,12 +32,12 @@ func (h authHandler) authenticate(c fiber.Ctx) error {
 	}
 	// ปฏิเสธ profile ว่างแม้ service จะไม่คืน error เพื่อไม่ให้ข้อมูลผิดปกติ
 	// หลุดผ่านขอบเขต authentication ไปยัง handler ที่มีข้อมูลสำคัญ.
-	if profile.User.ID == uuid.Nil {
+	if profile.User.ID == uuid.Nil || profile.School.ID == uuid.Nil || profile.School.ID != profile.User.SchoolID {
 		return mapAuthError(auth.ErrUnauthenticated)
 	}
 
 	c.Locals(authenticatedProfileKey, profile)
-	c.SetContext(audit.WithActor(c.Context(), profile.User.ID, profile.User.DisplayName()))
+	c.SetContext(audit.WithActor(tenant.WithRecord(c.Context(), profile.School), profile.User.ID, profile.User.DisplayName()))
 	return c.Next()
 }
 

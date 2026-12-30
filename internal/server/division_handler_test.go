@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -23,7 +22,7 @@ import (
 
 func TestDivisionRoutesAndRoleRevocationWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	user, err := admin.NewUserService(db).CreateUser(ctx, admin.CreateUserInput{Username: "head", FirstName: "หัวหน้า", Password: "test-password", IsAdmin: true})
 	if err != nil {
 		t.Fatal(err)

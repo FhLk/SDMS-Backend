@@ -1,7 +1,6 @@
 package migration_test
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ func TestTopicFieldTypesMigrationPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	assignees := []uuid.UUID{user.ID}
-	work, err := topic.NewService(db).Create(context.Background(), topic.CreateInput{
+	work, err := topic.NewService(db).Create(testutil.MainContext(), topic.CreateInput{
 		DivisionID: division.ID, CreatedByID: user.ID, Title: "Existing work", DueDate: "2099-12-31",
 		AssigneeIDs: &assignees, Fields: []topic.FieldInput{
 			{Position: 1, Type: model.FieldChoice, Label: "Existing field", Required: true, Options: []string{"A", "B"}},

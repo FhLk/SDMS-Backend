@@ -8,6 +8,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/authorization"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -31,9 +32,9 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 	}
 
 	var opened OpenedFile
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		var file model.File
-		result := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		result := tenant.TopicChild(tx).Clauses(clause.Locking{Strength: "SHARE"}).
 			Where("uuid = ? AND status IN ?", fileID, []string{model.FileAttached, model.FileStaged}).
 			Limit(1).Find(&file)
 		if result.Error != nil {
@@ -47,7 +48,7 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 				return ErrFileNotFound
 			}
 			var count int64
-			if err := tx.Table("draft_files f").Joins("JOIN submission_drafts d ON d.uuid=f.draft_uuid").Joins("JOIN topic_assignees a ON a.topic_uuid=d.topic_uuid AND a.user_uuid=d.user_uuid").Where("f.file_uuid=? AND d.user_uuid=?", file.ID, profile.User.ID).Count(&count).Error; err != nil {
+			if err := tx.Table("draft_files f").Where("d.topic_uuid IN (SELECT uuid FROM topics WHERE school_id=?)", tenant.School(tx)).Joins("JOIN submission_drafts d ON d.uuid=f.draft_uuid").Joins("JOIN topic_assignees a ON a.topic_uuid=d.topic_uuid AND a.user_uuid=d.user_uuid").Where("f.file_uuid=? AND d.user_uuid=?", file.ID, profile.User.ID).Count(&count).Error; err != nil {
 				return err
 			}
 			if count == 0 {
@@ -65,7 +66,7 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 		}
 
 		var topic model.Topic
-		result = tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		result = tenant.Direct(tx).Clauses(clause.Locking{Strength: "SHARE"}).
 			Select("uuid", "division_uuid", "created_by_uuid", "is_secret").
 			Where("uuid = ?", file.TopicID).Limit(1).Find(&topic)
 		if result.Error != nil {
@@ -76,7 +77,7 @@ func (s *Service) Open(ctx context.Context, fileID uuid.UUID, profile auth.Profi
 		}
 
 		var submission model.Submission
-		result = tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		result = tenant.TopicChild(tx).Clauses(clause.Locking{Strength: "SHARE"}).
 			Select("uuid", "topic_uuid", "user_uuid").
 			Where("uuid = ? AND topic_uuid = ?", *file.SubmissionID, file.TopicID).
 			Limit(1).Find(&submission)

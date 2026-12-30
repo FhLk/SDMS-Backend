@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,9 @@ func OpenForMigration(ctx context.Context, cfg config.DatabaseConfig) (*gorm.DB,
 }
 
 func open(ctx context.Context, cfg config.DatabaseConfig, createSchema bool) (*gorm.DB, error) {
+	if os.Getenv("SDMS_LOCAL_TEST") == "1" && cfg.DSN != config.LocalTestDSN {
+		return nil, fmt.Errorf("isolated local database required")
+	}
 	// The PostgreSQL dialector lets GORM use pgx through database/sql.
 	db, err := gorm.Open(postgres.New(postgres.Config{
 		DSN:                  cfg.DSN,

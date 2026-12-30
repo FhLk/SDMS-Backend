@@ -14,6 +14,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -76,7 +77,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (model.Topic, e
 	})
 
 	var result model.Topic
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		division, err := findDivision(tx, input.DivisionID)
 		if err != nil {
 			return err
@@ -93,6 +94,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (model.Topic, e
 		}
 
 		topic := model.Topic{
+			SchoolID:       tenant.ID(ctx),
 			DivisionID:     division.ID,
 			AcademicYearID: academicYear.ID,
 			Semester:       academicYear.CurrentSemester,
@@ -281,7 +283,7 @@ func validationError(field, message string) error {
 
 func findDivision(db *gorm.DB, divisionID uuid.UUID) (model.Division, error) {
 	var division model.Division
-	query := db.Where("uuid = ?", divisionID).Limit(1).Find(&division)
+	query := tenant.Direct(db).Where("uuid = ?", divisionID).Limit(1).Find(&division)
 	if query.Error != nil {
 		return model.Division{}, fmt.Errorf("find topic division: %w", query.Error)
 	}
@@ -293,7 +295,7 @@ func findDivision(db *gorm.DB, divisionID uuid.UUID) (model.Division, error) {
 
 func ensureCreatorExists(db *gorm.DB, creatorID uuid.UUID) error {
 	var count int64
-	if err := db.Model(&model.User{}).Where("uuid = ?", creatorID).Count(&count).Error; err != nil {
+	if err := tenant.Direct(db).Model(&model.User{}).Where("uuid = ?", creatorID).Count(&count).Error; err != nil {
 		return fmt.Errorf("find topic creator: %w", err)
 	}
 	if count == 0 {
@@ -304,7 +306,7 @@ func ensureCreatorExists(db *gorm.DB, creatorID uuid.UUID) error {
 
 func findCurrentAcademicYear(db *gorm.DB) (model.AcademicYear, error) {
 	var academicYear model.AcademicYear
-	query := db.Clauses(clause.Locking{Strength: "SHARE"}).
+	query := tenant.Direct(db).Clauses(clause.Locking{Strength: "SHARE"}).
 		Where("is_current = ?", true).
 		Limit(1).
 		Find(&academicYear)
@@ -349,7 +351,7 @@ func createTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []FieldInput) ([]m
 		fields[index].Required = false
 	}
 	if len(optionalFieldIDs) > 0 {
-		if err := db.Model(&model.TopicField{}).
+		if err := tenant.TopicChild(db).Model(&model.TopicField{}).
 			Where("uuid IN ?", optionalFieldIDs).
 			Update("required", false).Error; err != nil {
 			return nil, fmt.Errorf("mark topic fields optional: %w", err)
@@ -393,7 +395,7 @@ func createTopicAssignees(db *gorm.DB, topicID uuid.UUID, requested *[]uuid.UUID
 
 func listEligibleTopicAssigneeIDs(db *gorm.DB, requested *[]uuid.UUID) ([]uuid.UUID, error) {
 	var userIDs []uuid.UUID
-	query := db.Table("accounts").
+	query := tenant.Direct(db).Table("accounts").
 		Select("accounts.uuid").
 		Where("accounts.deactivated_at IS NULL").
 		Where("accounts.is_admin = ?", false)

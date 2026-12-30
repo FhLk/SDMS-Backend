@@ -10,6 +10,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -47,7 +48,7 @@ func Create(ctx context.Context, db *gorm.DB, input CreateInput) (*model.User, e
 	}
 
 	var count int64
-	if err := db.WithContext(ctx).Model(&model.User{}).
+	if err := tenant.Direct(tenant.DB(db, ctx)).Model(&model.User{}).
 		Where("username = ?", input.Username).
 		Count(&count).Error; err != nil {
 		return nil, fmt.Errorf("check existing username: %w", err)
@@ -62,6 +63,7 @@ func Create(ctx context.Context, db *gorm.DB, input CreateInput) (*model.User, e
 	}
 
 	user := model.User{
+		SchoolID:     tenant.ID(ctx),
 		Username:     input.Username,
 		PasswordHash: string(passwordHash),
 		Prefix:       input.Prefix,
@@ -69,7 +71,7 @@ func Create(ctx context.Context, db *gorm.DB, input CreateInput) (*model.User, e
 		LastName:     input.LastName,
 		IsAdmin:      true,
 	}
-	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := tenant.DB(db, ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				return ErrUsernameExists

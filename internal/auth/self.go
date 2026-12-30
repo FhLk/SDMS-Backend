@@ -10,6 +10,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -36,18 +37,18 @@ type ChangePasswordInput struct {
 // under that lock, in the same order as login and administrator resets.
 func (s *Service) lockSessionUser(tx *gorm.DB, token string) (model.User, error) {
 	identity, err := s.verifySession(token)
-	if err != nil {
+	if err != nil || identity.SchoolID != tenant.School(tx) {
 		return model.User{}, ErrUnauthenticated
 	}
 	var user model.User
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND deactivated_at IS NULL", identity.UserID).Take(&user).Error; err != nil {
+	if err := tenant.Direct(tx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ? AND deactivated_at IS NULL", identity.UserID).Take(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return user, ErrUnauthenticated
 		}
 		return user, err
 	}
 	var count int64
-	if err := tx.Model(&model.Session{}).Where(identity).Where("expires_at > ?", s.now()).Count(&count).Error; err != nil {
+	if err := tenant.Session(tx).Model(&model.Session{}).Where(identity.Session).Where("expires_at > ?", s.now()).Count(&count).Error; err != nil {
 		return user, err
 	}
 	if count != 1 {
@@ -92,7 +93,7 @@ func (s *Service) AvatarKey(ctx context.Context, viewer Profile, userID uuid.UUI
 	if userID == viewer.User.ID {
 		return viewer.User.AvatarKey, nil
 	}
-	query := s.db.WithContext(ctx).Select("avatar_key").Where("uuid = ?", userID)
+	query := tenant.Direct(tenant.DB(s.db, ctx)).Select("avatar_key").Where("uuid = ?", userID)
 	if !viewer.User.IsAdmin {
 		query = query.Where("deactivated_at IS NULL")
 	}
@@ -121,7 +122,7 @@ func (s *Service) updateProfile(ctx context.Context, token string, updates map[s
 			}
 		}
 		tx = tx.WithContext(audit.WithActor(ctx, user.ID, user.DisplayName()))
-		if err := tx.Model(&model.User{}).Where("uuid = ?", user.ID).Updates(updates).Error; err != nil {
+		if err := tenant.Direct(tx).Model(&model.User{}).Where("uuid = ?", user.ID).Updates(updates).Error; err != nil {
 			return err
 		}
 		if err := audit.Record(tx, "user.profile_updated", "user", user.ID, map[string]any{"changed_fields": changed}); err != nil {
@@ -150,7 +151,7 @@ func (s *Service) ChangePassword(ctx context.Context, token string, input Change
 	if err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		user, err := s.lockSessionUser(tx, token)
 		if err != nil {
 			return err
@@ -158,10 +159,10 @@ func (s *Service) ChangePassword(ctx context.Context, token string, input Change
 		if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.CurrentPassword)) != nil {
 			return ErrWrongPassword
 		}
-		if err := tx.Model(&model.User{}).Where("uuid = ?", user.ID).Update("password_hash", string(hash)).Error; err != nil {
+		if err := tenant.Direct(tx).Model(&model.User{}).Where("uuid = ?", user.ID).Update("password_hash", string(hash)).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("user_uuid = ?", user.ID).Delete(&model.Session{}).Error; err != nil {
+		if err := tenant.Session(tx).Where("user_uuid = ?", user.ID).Delete(&model.Session{}).Error; err != nil {
 			return err
 		}
 		return audit.Record(tx.WithContext(audit.WithActor(ctx, user.ID, user.DisplayName())), "user.password_changed", "user", user.ID, nil)

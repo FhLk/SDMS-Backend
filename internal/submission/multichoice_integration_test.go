@@ -1,7 +1,6 @@
 package submission
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -16,7 +15,7 @@ import (
 
 func TestMultiChoiceDraftSubmissionAndTablePostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	user := model.User{Username: "multi-teacher", FirstName: "Teacher", PasswordHash: "test"}
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -62,10 +63,17 @@ func Up(db *gorm.DB, now time.Time) error {
 			return err
 		}
 
+		main, err := prepareSchools(tx)
+		if err != nil {
+			return err
+		}
 		if err := tx.AutoMigrate(SchemaModels()...); err != nil {
 			return fmt.Errorf("create database schema: %w", err)
 		}
-		if err := revokePublicAccess(tx, "storage_deletions"); err != nil {
+		if err := finishSchools(tx); err != nil {
+			return err
+		}
+		if err := revokePublicAccess(tx, "schools", "storage_deletions"); err != nil {
 			return err
 		}
 		if err := TopicFieldTypes(tx); err != nil {
@@ -74,13 +82,10 @@ func Up(db *gorm.DB, now time.Time) error {
 		if err := PersonalWorkspace(tx); err != nil {
 			return err
 		}
-		if err := seedDivisions(tx); err != nil {
+		if err := SeedSchool(tx, main.ID, now); err != nil {
 			return err
 		}
-		if err := seedCurrentAcademicYear(tx, now); err != nil {
-			return err
-		}
-		if err := removeAdminPendingAssignments(tx); err != nil {
+		if err := removeAdminPendingAssignments(tx, main.ID); err != nil {
 			return err
 		}
 
@@ -90,11 +95,11 @@ func Up(db *gorm.DB, now time.Time) error {
 
 // removeAdminPendingAssignments repairs the previous all-active-accounts default.
 // Keep submitted work and closed-topic snapshots intact for historical reports.
-func removeAdminPendingAssignments(db *gorm.DB) error {
+func removeAdminPendingAssignments(db *gorm.DB, schoolID uuid.UUID) error {
 	if err := db.Exec(`
 		DELETE FROM topic_assignees AS assigned
 		USING accounts AS account, topics AS topic
-		WHERE assigned.user_uuid = account.uuid
+		WHERE account.school_id = ? AND topic.school_id = account.school_id AND assigned.user_uuid = account.uuid
 		  AND assigned.topic_uuid = topic.uuid
 		  AND account.is_admin = TRUE
 		  AND topic.is_open = TRUE
@@ -103,7 +108,7 @@ func removeAdminPendingAssignments(db *gorm.DB) error {
 			WHERE submitted.topic_uuid = assigned.topic_uuid
 			  AND submitted.user_uuid = assigned.user_uuid
 		  )
-	`).Error; err != nil {
+	`, schoolID).Error; err != nil {
 		return fmt.Errorf("remove administrator pending assignments: %w", err)
 	}
 	return nil
@@ -175,6 +180,7 @@ func migrateAccountsTable(db *gorm.DB) error {
 // SchemaModels รวมเฉพาะตารางที่ระบบปัจจุบันใช้งานจริงตามลำดับการสร้าง.
 func SchemaModels() []any {
 	return []any{
+		&model.School{},
 		&model.User{},
 		&model.Division{},
 		&model.AcademicYear{},
@@ -192,11 +198,18 @@ func SchemaModels() []any {
 	}
 }
 
-func seedDivisions(db *gorm.DB) error {
+func SeedSchool(db *gorm.DB, schoolID uuid.UUID, now time.Time) error {
+	if err := SeedDivisions(db, schoolID); err != nil {
+		return err
+	}
+	return seedCurrentAcademicYear(db, schoolID, now)
+}
+func SeedDivisions(db *gorm.DB, schoolID uuid.UUID) error {
 	seeds := DefaultDivisions()
 	divisions := make([]model.Division, 0, len(seeds))
 	for _, seed := range seeds {
 		divisions = append(divisions, model.Division{
+			SchoolID:  schoolID,
 			Code:      seed.Code,
 			Name:      seed.Name,
 			ShortName: seed.ShortName,
@@ -211,10 +224,10 @@ func seedDivisions(db *gorm.DB) error {
 	return nil
 }
 
-func seedCurrentAcademicYear(db *gorm.DB, now time.Time) error {
+func seedCurrentAcademicYear(db *gorm.DB, schoolID uuid.UUID, now time.Time) error {
 	var currentCount int64
 	if err := db.Model(&model.AcademicYear{}).
-		Where("is_current = ?", true).
+		Where("school_id = ? AND is_current = ?", schoolID, true).
 		Count(&currentCount).Error; err != nil {
 		return fmt.Errorf("check current academic year: %w", err)
 	}
@@ -224,12 +237,13 @@ func seedCurrentAcademicYear(db *gorm.DB, now time.Time) error {
 
 	year, semester := CurrentAcademicPeriod(now)
 	current := model.AcademicYear{
+		SchoolID:        schoolID,
 		Year:            year,
 		IsCurrent:       true,
 		CurrentSemester: semester,
 	}
 	if err := db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "year"}},
+		Columns: []clause.Column{{Name: "school_id"}, {Name: "year"}},
 		DoUpdates: clause.Assignments(map[string]any{
 			"is_current":       true,
 			"current_semester": semester,

@@ -88,12 +88,12 @@ func TestExecutiveReportRoutesEnforceRolesAndFilters(t *testing.T) {
 
 func TestExecutiveReportsHTTPWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	user, err := admin.NewUserService(db).CreateUser(context.Background(), admin.CreateUserInput{Username: "executive", FirstName: "ผู้บริหาร", Password: "test-password", IsExec: true})
+	user, err := admin.NewUserService(db).CreateUser(testutil.MainContext(), admin.CreateUserInput{Username: "executive", FirstName: "ผู้บริหาร", Password: "test-password", IsExec: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	authentication := testAuthService(t, db)
-	login, err := authentication.Login(context.Background(), auth.LoginInput{Username: user.Username, Password: "test-password"})
+	login, err := authentication.Login(testutil.MainContext(), auth.LoginInput{Username: user.Username, Password: "test-password"})
 	if err != nil {
 		t.Fatal(err)
 	}

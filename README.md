@@ -1,5 +1,52 @@
 # SDMS — Issue ฝั่ง BE
 
+## การใช้งานหลายโรงเรียนบนเครื่อง
+
+เว็บไซต์ Worker และ API ใช้ฐาน PostgreSQL และ schema `sdms` ร่วมกัน ชื่อผู้ใช้ต้องไม่ซ้ำทั้งระบบ หลังอัปเกรดให้เข้าสู่ระบบใหม่หนึ่งครั้งเพื่อรับ JWT ที่ระบุโรงเรียน หน้าเว็บอ่านชื่อจาก `GET /api/me`
+
+### ฐานทดสอบแยก
+
+เปิด PowerShell ที่โฟลเดอร์ Backend ใช้ Docker Desktop บนเครื่องและไฟล์ Compose แยก ตัวแปร `SDMS_LOCAL_TEST=1` ปิดการโหลด `.env` และจำกัดการเปิดฐานข้อมูลของแอปไว้ที่ URL ทดสอบด้านล่าง ใช้เฉพาะข้อมูลจำลอง
+
+```powershell
+$env:COMPOSE_DISABLE_ENV_FILE = '1'
+docker --host npipe:////./pipe/docker_engine compose -p sdms-multischool-local -f compose.multischool.yaml up -d --wait
+$env:SDMS_LOCAL_TEST = '1'
+$env:DATABASE_URL = 'postgres://sdms:sdms@127.0.0.1:55436/sdms_multischool_test?sslmode=disable&search_path=sdms'
+$env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
+$env:SDMS_INTEGRATION_DATABASE_URL = $env:DATABASE_URL
+$env:DB_SCHEMA = 'sdms'
+$env:JWT_SECRET = [guid]::NewGuid().ToString()
+$env:FILE_STORAGE_DRIVER = 'local'
+$env:LOCAL_UPLOAD_DIR = "$PWD\.cache\school-test-files"
+go run ./cmd/migrate
+go test -count=1 ./...
+node --test worker/index.test.mjs
+```
+
+การทดสอบสร้าง schema ชั่วคราวต่อชุดทดสอบ สองโรงเรียนอยู่ร่วมกันใน schema เดียว ชุดทดสอบไฟล์เปิด HTTP server ที่ loopback ให้ AWS SDK เรียกสอง bucket จำลอง การหยุดฐานทดสอบใช้ `docker --host npipe:////./pipe/docker_engine compose -p sdms-multischool-local -f compose.multischool.yaml stop` โดยเก็บ volume ไว้
+
+สำหรับฐานจำลองที่มีโครงสร้างรุ่นก่อนครบแล้ว ใช้ `go run ./cmd/migrate -schools-only` เพื่อเพิ่มเฉพาะโรงเรียนและย้ายข้อมูลเดิมเข้า `main` ใน transaction เดียว ฐานว่างใช้คำสั่งเต็มด้านบน หากแยก role สำหรับ API ให้กำหนด `-runtime-role` เพื่อให้สิทธิ์อ่านตารางโรงเรียนด้วย
+
+### เพิ่มโรงเรียน
+
+ใช้ environment ของฐานทดสอบด้านบน กำหนด `INITIAL_ADMIN_PASSWORD` ใน process แล้วรัน
+
+```powershell
+go run ./cmd/create-school -code demo -name "โรงเรียนตัวอย่าง" -admin-username demo_admin -admin-first-name "ผู้ดูแลระบบ" -year 2569 -semester 2
+```
+
+คำสั่งนี้สร้างโรงเรียน ฝ่าย aca, bud, per, gen ปีการศึกษาปัจจุบัน แอดมินและประวัติใน transaction เดียว หากไม่ระบุปีหรือเทอม ระบบจะคำนวณตามเวลาไทย ส่วน `create-admin -school main` ใช้เพิ่มแอดมินให้โรงเรียนที่มีอยู่แล้ว
+
+### การตั้งค่า R2
+
+- `main` ใช้ `R2_*` เดิม คง `R2_PREFIX` และ object key เดิมไว้
+- โรงเรียนอื่นใช้ `R2_SCHOOL_<code>` ตามตัวอย่างในไฟล์ ENV โดยใช้ bucket แยกต่อโรงเรียน เก็บค่าจริงใน secret เท่านั้น รหัสโรงเรียนใช้ a–z, 0–9 และ _ ความยาว 1–50 ตัวอักษร ใช้รหัสเดิมตลอดอายุการเก็บไฟล์
+- Worker ส่งตัวแปรทั้งหมดที่ขึ้นต้นด้วย `R2_SCHOOL_` เมื่อเริ่ม container ให้เริ่ม process หรือ container ใหม่หลังเปลี่ยนค่า
+- หากไม่มีค่าของโรงเรียนหรือพบ bucket ซ้ำ ระบบปฏิเสธการใช้พื้นที่เก็บไฟล์ของโรงเรียนนั้น งานลบที่ยังทำไม่ได้จะรอลองใหม่
+
+## รายการงานเดิม
+
 Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับระบบตาม [Prototype](https://claude.ai/artifact/6j9Vof6oUJjZNQWMWueyp2) เรียงตามลำดับที่ควรทำ คัดลอกไปเปิดเป็น issue ใน GitHub ได้เลย หัวข้อใช้เป็นชื่อ issue ส่วนที่เหลือใช้เป็นเนื้อ issue และใส่ label `backend`
 
 > **ฐานข้อมูลสำหรับพัฒนา:** ใช้ PostgreSQL 17 บนเครื่องผ่าน Docker Compose และเก็บตารางใน schema `sdms` ส่วนไฟล์เก็บในโฟลเดอร์ `uploads`

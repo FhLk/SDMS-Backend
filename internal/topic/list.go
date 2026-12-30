@@ -9,6 +9,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -71,7 +72,7 @@ type topicListRow struct {
 // ListDivisions คืนฝ่ายตาม sort_order เพื่อให้ทุกหน้าของระบบแสดงลำดับเดียวกัน.
 func (s *Service) ListDivisions(ctx context.Context) ([]model.Division, error) {
 	divisions := make([]model.Division, 0)
-	if err := s.db.WithContext(ctx).Order("sort_order, code").Find(&divisions).Error; err != nil {
+	if err := tenant.Direct(tenant.DB(s.db, ctx)).Order("sort_order, code").Find(&divisions).Error; err != nil {
 		return nil, fmt.Errorf("list divisions: %w", err)
 	}
 	return divisions, nil
@@ -91,7 +92,7 @@ func (s *Service) ListDivisionTopics(ctx context.Context, divisionCode string, y
 		return DivisionTopics{}, validationError("year", "academic year must be between 2400 and 3000")
 	}
 
-	db := s.db.WithContext(ctx)
+	db := tenant.DB(s.db, ctx)
 	division, err := findDivisionByCode(db, divisionCode)
 	if err != nil {
 		return DivisionTopics{}, err
@@ -102,7 +103,7 @@ func (s *Service) ListDivisionTopics(ctx context.Context, divisionCode string, y
 	}
 
 	rows := make([]topicListRow, 0)
-	if err := db.Table("topics").
+	if err := tenant.Direct(db).Table("topics").
 		Select(`
 			topics.uuid,
 			topics.semester,
@@ -150,7 +151,7 @@ func (s *Service) ListDivisionTopics(ctx context.Context, divisionCode string, y
 
 func findDivisionByCode(db *gorm.DB, code string) (model.Division, error) {
 	var division model.Division
-	query := db.Where("code = ?", code).Limit(1).Find(&division)
+	query := tenant.Direct(db).Where("code = ?", code).Limit(1).Find(&division)
 	if query.Error != nil {
 		return model.Division{}, fmt.Errorf("find division by code: %w", query.Error)
 	}
@@ -162,7 +163,7 @@ func findDivisionByCode(db *gorm.DB, code string) (model.Division, error) {
 
 func findListAcademicYear(db *gorm.DB, year *int16) (model.AcademicYear, error) {
 	var academicYear model.AcademicYear
-	query := db
+	query := tenant.Direct(db)
 	if year == nil {
 		query = query.Where("is_current = ?", true)
 	} else {

@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"time"
 )
 
 var ErrInvalid = errors.New("invalid notification filter")
@@ -31,7 +33,7 @@ func RecordDeadlineChange(tx *gorm.DB, topic model.Topic) error {
 
 func insertEvents(tx *gorm.DB, topicID uuid.UUID, kind, key string, due time.Time) error {
 	var users []uuid.UUID
-	if err := tx.Table("topic_assignees AS a").Select("a.user_uuid").Joins("JOIN accounts u ON u.uuid = a.user_uuid AND u.deactivated_at IS NULL AND NOT u.is_admin").Where("a.topic_uuid = ?", topicID).Scan(&users).Error; err != nil {
+	if err := tx.Table("topic_assignees AS a").Where("u.school_id=? AND a.topic_uuid IN (SELECT uuid FROM topics WHERE school_id=?)", tenant.School(tx), tenant.School(tx)).Select("a.user_uuid").Joins("JOIN accounts u ON u.uuid = a.user_uuid AND u.deactivated_at IS NULL AND NOT u.is_admin").Where("a.topic_uuid = ?", topicID).Scan(&users).Error; err != nil {
 		return err
 	}
 	items := make([]model.Notification, 0, len(users))
@@ -81,7 +83,7 @@ func (s *Service) refresh(tx *gorm.DB, user uuid.UUID) error {
 		DueDate      time.Time
 		Submitted    bool
 	}
-	if err := tx.Table("topic_assignees a").Select("a.topic_uuid,a.uuid AS assignment_uuid,t.due_date,s.uuid IS NOT NULL AS submitted").
+	if err := tx.Table("topic_assignees a").Where("t.school_id=? AND u.school_id=t.school_id", tenant.School(tx)).Select("a.topic_uuid,a.uuid AS assignment_uuid,t.due_date,s.uuid IS NOT NULL AS submitted").
 		Joins("JOIN topics t ON t.uuid=a.topic_uuid AND t.is_open").Joins("JOIN accounts u ON u.uuid=a.user_uuid AND u.deactivated_at IS NULL AND NOT u.is_admin").
 		Joins("LEFT JOIN submissions s ON s.topic_uuid=a.topic_uuid AND s.user_uuid=a.user_uuid").Where("a.user_uuid=?", user).Order("a.uuid").Scan(&rows).Error; err != nil {
 		return err
@@ -118,7 +120,7 @@ func (s *Service) refresh(tx *gorm.DB, user uuid.UUID) error {
 func visible(tx *gorm.DB, user uuid.UUID, now time.Time) *gorm.DB {
 	today := now.In(bangkok).Format("2006-01-02")
 	through := now.In(bangkok).AddDate(0, 0, 7).Format("2006-01-02")
-	return tx.Table("notifications n").Joins("JOIN topics t ON t.uuid=n.topic_uuid").
+	return tx.Table("notifications n").Where("t.school_id=?", tenant.School(tx)).Joins("JOIN topics t ON t.uuid=n.topic_uuid").
 		Joins("JOIN topic_assignees a ON a.topic_uuid=n.topic_uuid AND a.user_uuid=n.user_uuid").Where("n.user_uuid=?", user).
 		Where(`n.kind IN ('assigned','deadline_changed') OR (t.is_open AND n.due_date=t.due_date AND ((n.kind='due_soon' AND t.due_date BETWEEN ? AND ?) OR (n.kind='overdue' AND t.due_date < ?)) AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.topic_uuid=n.topic_uuid AND s.user_uuid=n.user_uuid))`, today, through, today)
 }
@@ -130,7 +132,7 @@ func (s *Service) List(ctx context.Context, user uuid.UUID, filter Filter) (Page
 		return Page{}, ErrInvalid
 	}
 	result := Page{Items: make([]Item, 0)}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.refresh(tx, user); err != nil {
 			return err
 		}
@@ -160,7 +162,7 @@ func (s *Service) Read(ctx context.Context, user, id uuid.UUID) error {
 	if user == uuid.Nil || id == uuid.Nil {
 		return ErrInvalid
 	}
-	result := s.db.WithContext(ctx).Model(&model.Notification{}).Where("uuid=? AND user_uuid=?", id, user).UpdateColumn("read_at", gorm.Expr("COALESCE(read_at, ?)", s.now().UTC()))
+	result := tenant.TopicChild(tenant.DB(s.db, ctx)).Model(&model.Notification{}).Where("uuid=? AND user_uuid=?", id, user).UpdateColumn("read_at", gorm.Expr("COALESCE(read_at, ?)", s.now().UTC()))
 	if result.Error != nil {
 		return fmt.Errorf("read notification: %w", result.Error)
 	}

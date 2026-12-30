@@ -13,6 +13,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/authorization"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -137,10 +138,10 @@ func (s *Service) report(ctx context.Context, profile auth.Profile, filter Filte
 	}
 	now := s.now().UTC()
 	var result Report
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		aggregateDB := tx
 		var divisions []model.Division
-		divisionQuery := tx.Order("sort_order, code")
+		divisionQuery := tenant.Direct(tx).Order("sort_order, code")
 		if code != "" {
 			divisionQuery = divisionQuery.Where("code = ?", code)
 		}
@@ -157,7 +158,7 @@ func (s *Service) report(ctx context.Context, profile auth.Profile, filter Filte
 			aggregateDB = tx.Where("t.division_uuid = ?", divisions[0].ID)
 		}
 		var year model.AcademicYear
-		query := tx
+		query := tenant.Direct(tx)
 		if filter.Year == nil {
 			query = query.Where("is_current = TRUE")
 		} else {
@@ -217,7 +218,7 @@ func previousPeriod(period Period) Period {
 func aggregatePeriods(db *gorm.DB, minYear, maxYear int16, now time.Time) ([]aggregate, error) {
 	rows := make([]aggregate, 0)
 	today := now.In(bangkok).Format("2006-01-02")
-	err := db.Table("topics AS t").Select(`
+	err := tenant.Direct(db).Table("topics AS t").Select(`
 		y.year, t.semester, t.division_uuid,
 		COUNT(DISTINCT t.uuid) AS topic_count,
 		COUNT(a.uuid) AS required_count,

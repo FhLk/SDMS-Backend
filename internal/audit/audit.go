@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -35,7 +36,7 @@ func Record(tx *gorm.DB, action, resource string, target uuid.UUID, metadata any
 			return fmt.Errorf("encode audit metadata: %w", err)
 		}
 	}
-	event := model.AuditLog{Action: action, Resource: resource, ActorName: "system", Metadata: datatypes.JSON(payload)}
+	event := model.AuditLog{SchoolID: tenant.School(tx), Action: action, Resource: resource, ActorName: "system", Metadata: datatypes.JSON(payload)}
 	if target != uuid.Nil {
 		event.TargetID = &target
 	}

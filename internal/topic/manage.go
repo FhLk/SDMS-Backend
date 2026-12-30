@@ -13,6 +13,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/FhLk/SDMS-Backend/internal/notification"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -51,7 +52,7 @@ func (s *Service) Get(ctx context.Context, topicID uuid.UUID) (model.Topic, erro
 	if topicID == uuid.Nil {
 		return model.Topic{}, validationError("topic_id", "topic UUID is required")
 	}
-	return loadTopic(s.db.WithContext(ctx), topicID)
+	return loadTopic(tenant.DB(s.db, ctx), topicID)
 }
 
 // Update แก้ข้อมูลหัวข้อและ synchronize ช่องฟอร์มทั้งหมดใน transaction เดียว.
@@ -71,7 +72,7 @@ func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInp
 	}
 
 	var result model.Topic
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := lockTopic(tx, topicID)
 		if err != nil {
 			return err
@@ -98,7 +99,7 @@ func (s *Service) Update(ctx context.Context, topicID uuid.UUID, input UpdateInp
 			}
 		}
 
-		if err := tx.Model(&model.Topic{}).
+		if err := tenant.Direct(tx).Model(&model.Topic{}).
 			Where("uuid = ?", topicID).
 			Updates(updates).Error; err != nil {
 			return fmt.Errorf("update topic: %w", err)
@@ -147,7 +148,7 @@ func (s *Service) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (mo
 	}
 
 	var result model.Topic
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := lockTopic(tx, topicID)
 		if err != nil {
 			return err
@@ -166,7 +167,7 @@ func (s *Service) SetOpen(ctx context.Context, topicID uuid.UUID, open bool) (mo
 		if !open {
 			updates["closed_at"] = now
 		}
-		if err := tx.Model(&model.Topic{}).
+		if err := tenant.Direct(tx).Model(&model.Topic{}).
 			Where("uuid = ?", topicID).
 			Updates(updates).Error; err != nil {
 			return fmt.Errorf("change topic open state: %w", err)
@@ -193,7 +194,7 @@ func (s *Service) Delete(ctx context.Context, topicID uuid.UUID) error {
 	if topicID == uuid.Nil {
 		return validationError("topic_id", "topic UUID is required")
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		topic, err := lockTopic(tx, topicID)
 		if err != nil {
 			return err
@@ -205,7 +206,7 @@ func (s *Service) Delete(ctx context.Context, topicID uuid.UUID) error {
 		if hasSubmissions {
 			return ErrTopicHasSubmissions
 		}
-		if err := tx.Delete(&topic).Error; err != nil {
+		if err := tenant.Direct(tx).Delete(&topic).Error; err != nil {
 			return fmt.Errorf("delete topic: %w", err)
 		}
 		return audit.Record(tx, "topic.deleted", "topic", topicID, map[string]any{"division_uuid": topic.DivisionID})
@@ -294,7 +295,7 @@ func validateUpdateInput(input UpdateInput) (*time.Time, error) {
 
 func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.UUID) error {
 	current := make([]model.TopicAssignee, 0)
-	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+	if err := tenant.TopicChild(db).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("topic_uuid = ?", topic.ID).
 		Order("user_uuid").
 		Find(&current).Error; err != nil {
@@ -344,7 +345,7 @@ func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.
 	}
 	if len(removedUserIDs) > 0 {
 		var submittedUserIDs []uuid.UUID
-		if err := db.Model(&model.Submission{}).
+		if err := tenant.TopicChild(db).Model(&model.Submission{}).
 			Where("topic_uuid = ? AND user_uuid IN ?", topic.ID, removedUserIDs).
 			Order("user_uuid").
 			Pluck("user_uuid", &submittedUserIDs).Error; err != nil {
@@ -353,7 +354,7 @@ func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.
 		if len(submittedUserIDs) > 0 {
 			return ErrAssigneeHasSubmission
 		}
-		if err := db.Where("topic_uuid = ? AND user_uuid IN ?", topic.ID, removedUserIDs).
+		if err := tenant.TopicChild(db).Where("topic_uuid = ? AND user_uuid IN ?", topic.ID, removedUserIDs).
 			Delete(&model.TopicAssignee{}).Error; err != nil {
 			return fmt.Errorf("remove topic assignees: %w", err)
 		}
@@ -376,7 +377,7 @@ func synchronizeTopicAssignees(db *gorm.DB, topic model.Topic, requested []uuid.
 
 func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateFieldInput) error {
 	var currentFields []model.TopicField
-	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+	if err := tenant.TopicChild(db).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("topic_uuid = ? AND hidden_at IS NULL", topicID).
 		Order("position").
 		Find(&currentFields).Error; err != nil {
@@ -430,7 +431,7 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 		if input.Required != nil {
 			required = *input.Required
 		}
-		if err := db.Model(&model.TopicField{}).
+		if err := tenant.TopicChild(db).Model(&model.TopicField{}).
 			Where("uuid = ?", current.ID).
 			Updates(map[string]any{
 				"position": input.Position,
@@ -452,14 +453,14 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 			continue
 		}
 		if _, answered := answeredFields[current.ID.String()]; answered {
-			if err := db.Model(&model.TopicField{}).
+			if err := tenant.TopicChild(db).Model(&model.TopicField{}).
 				Where("uuid = ?", current.ID).
 				Update("hidden_at", hiddenAt).Error; err != nil {
 				return fmt.Errorf("hide answered topic field: %w", err)
 			}
 			continue
 		}
-		if err := db.Delete(&current).Error; err != nil {
+		if err := tenant.TopicChild(db).Delete(&current).Error; err != nil {
 			return fmt.Errorf("delete unused topic field: %w", err)
 		}
 	}
@@ -475,8 +476,8 @@ func synchronizeTopicFields(db *gorm.DB, topicID uuid.UUID, inputs []UpdateField
 func topicHasSubmissions(db *gorm.DB, topicID uuid.UUID) (bool, error) {
 	var exists bool
 	if err := db.Raw(
-		"SELECT EXISTS (SELECT 1 FROM submissions WHERE topic_uuid = ?)",
-		topicID,
+		"SELECT EXISTS (SELECT 1 FROM submissions JOIN topics ON topics.uuid=submissions.topic_uuid WHERE topics.school_id=? AND topic_uuid = ?)",
+		tenant.School(db), topicID,
 	).Scan(&exists).Error; err != nil {
 		return false, fmt.Errorf("check topic submissions: %w", err)
 	}
@@ -488,10 +489,10 @@ func answeredTopicFields(db *gorm.DB, topicID uuid.UUID) (map[string]struct{}, e
 	var fieldIDs []string
 	if err := db.Raw(`
 		SELECT DISTINCT answer.key
-		FROM submissions
+		FROM submissions JOIN topics ON topics.uuid=submissions.topic_uuid
 		CROSS JOIN LATERAL jsonb_object_keys(submissions.values) AS answer(key)
-		WHERE submissions.topic_uuid = ?
-	`, topicID).Scan(&fieldIDs).Error; err != nil {
+		WHERE topics.school_id=? AND submissions.topic_uuid = ?
+	`, tenant.School(db), topicID).Scan(&fieldIDs).Error; err != nil {
 		return nil, fmt.Errorf("list topic answers: %w", err)
 	}
 	answered := make(map[string]struct{}, len(fieldIDs))
@@ -503,7 +504,7 @@ func answeredTopicFields(db *gorm.DB, topicID uuid.UUID) (map[string]struct{}, e
 
 func lockTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
 	var topic model.Topic
-	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+	query := tenant.Direct(db).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("uuid = ?", topicID).
 		Limit(1).
 		Find(&topic)
@@ -518,14 +519,14 @@ func lockTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
 
 func loadTopic(db *gorm.DB, topicID uuid.UUID) (model.Topic, error) {
 	var topic model.Topic
-	query := db.
-		Preload("Division").
-		Preload("AcademicYear").
+	query := tenant.Direct(db).
+		Preload("Division", tenant.Direct).
+		Preload("AcademicYear", tenant.Direct).
 		Preload("Fields", func(query *gorm.DB) *gorm.DB {
-			return query.Where("hidden_at IS NULL").Order("position")
+			return tenant.TopicChild(query).Where("hidden_at IS NULL").Order("position")
 		}).
 		Preload("Assignees", func(query *gorm.DB) *gorm.DB {
-			return query.Order("user_uuid")
+			return tenant.TopicChild(query).Order("user_uuid")
 		}).
 		Where("uuid = ?", topicID).
 		Limit(1).

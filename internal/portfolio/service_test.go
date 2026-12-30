@@ -70,7 +70,7 @@ func TestArchiveStreamOpensOneObjectAtATimeAndUsesSafeNames(t *testing.T) {
 		},
 	}
 
-	stream := newArchiveStream(store, files)
+	stream := newArchiveStream(t.Context(), store, files)
 	compressed, err := io.ReadAll(stream)
 	if err != nil {
 		t.Fatalf("read archive stream: %v", err)
@@ -113,7 +113,7 @@ func TestArchiveStreamOpensOneObjectAtATimeAndUsesSafeNames(t *testing.T) {
 }
 
 func TestArchiveStreamProducesValidEmptyZIP(t *testing.T) {
-	stream := newArchiveStream(&trackingStore{objects: map[string][]byte{}}, nil)
+	stream := newArchiveStream(t.Context(), &trackingStore{objects: map[string][]byte{}}, nil)
 	compressed, err := io.ReadAll(stream)
 	if err != nil {
 		t.Fatalf("read empty archive: %v", err)

@@ -38,17 +38,17 @@ func TestR2AvatarDeletionRetryWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := accounts.Login(t.Context(), auth.LoginInput{Username: account.Username, Password: "password"})
+	session, err := accounts.Login(testutil.MainContext(), auth.LoginInput{Username: account.Username, Password: "password"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := &fakeR2Client{deleteErr: errors.New("R2 offline")}
 	store := &R2Store{client: client, bucket: "sdms-files", prefix: "sdms"}
 	avatars := NewAvatarService(store, accounts)
-	if _, err := avatars.Delete(t.Context(), session.Token); err != nil {
+	if _, err := avatars.Delete(testutil.MainContext(), session.Token); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := accounts.CurrentUser(t.Context(), session.Token)
+	profile, err := accounts.CurrentUser(testutil.MainContext(), session.Token)
 	if err != nil || profile.User.AvatarKey != "" {
 		t.Fatalf("old avatar still visible: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestR2AvatarDeletionRetryWithPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := NewService(db, store, time.Hour)
-	if n, err := worker.CleanupDeletions(t.Context()); err != nil || n != 1 || client.deleted == nil || aws.ToString(client.deleted.Key) != account.AvatarKey {
+	if n, err := worker.CleanupDeletions(testutil.MainContext()); err != nil || n != 1 || client.deleted == nil || aws.ToString(client.deleted.Key) != account.AvatarKey {
 		t.Fatalf("R2 retry: %d, %v", n, err)
 	}
 }
@@ -82,7 +82,7 @@ func TestAvatarWithR2(t *testing.T) {
 	client := &fakeR2Client{}
 	store := &R2Store{client: client, bucket: "sdms-files", prefix: "sdms"}
 	service := NewAvatarService(store, &avatarAccountStub{})
-	ctx := t.Context()
+	ctx := testutil.MainContext()
 	// One-pixel PNG and WebP with trailing bytes that must not reach storage.
 	for _, pixel := range []string{
 		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",

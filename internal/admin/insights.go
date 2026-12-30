@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -36,20 +37,20 @@ type Overview struct {
 // One statement gives all aggregates the same PostgreSQL snapshot.
 func (s *InsightsService) Overview(ctx context.Context) (Overview, error) {
 	var counts struct{ TotalUsers, ActiveUsers, InactiveUsers, ActiveAdmins, TotalTopics, OpenTopics, ClosedTopics, Files, Bytes int64 }
-	err := s.db.WithContext(ctx).Raw(`
+	err := tenant.DB(s.db, ctx).Raw(`
 		WITH users AS (
 			SELECT count(*) AS total_users,
 			count(*) FILTER (WHERE deactivated_at IS NULL) AS active_users,
 			count(*) FILTER (WHERE deactivated_at IS NOT NULL) AS inactive_users,
-			count(*) FILTER (WHERE is_admin AND deactivated_at IS NULL) AS active_admins FROM accounts
+			count(*) FILTER (WHERE is_admin AND deactivated_at IS NULL) AS active_admins FROM accounts WHERE school_id=?
 		), topic_counts AS (
 			SELECT count(*) AS total_topics, count(*) FILTER (WHERE is_open) AS open_topics,
-			count(*) FILTER (WHERE NOT is_open) AS closed_topics FROM topics
+			count(*) FILTER (WHERE NOT is_open) AS closed_topics FROM topics WHERE school_id=?
 		), storage AS (
-			SELECT count(*) AS files, COALESCE(sum(size_bytes), 0) AS bytes FROM files WHERE status <> 'trashed'
+			SELECT count(*) AS files, COALESCE(sum(size_bytes), 0) AS bytes FROM files JOIN topics ON topics.uuid=files.topic_uuid WHERE topics.school_id=? AND files.status <> 'trashed'
 		)
 		SELECT * FROM users CROSS JOIN topic_counts CROSS JOIN storage
-	`).Scan(&counts).Error
+	`, tenant.ID(ctx), tenant.ID(ctx), tenant.ID(ctx)).Scan(&counts).Error
 	if err != nil {
 		return Overview{}, fmt.Errorf("get admin overview: %w", err)
 	}
@@ -84,7 +85,7 @@ func (s *InsightsService) ListAuditLogs(ctx context.Context, filter AuditFilter)
 	if len(filter.Action) > 64 {
 		return AuditPage{}, &ValidationError{Field: "action", Message: "action must not exceed 64 bytes"}
 	}
-	query := s.db.WithContext(ctx).Order("uuid DESC").Limit(filter.Limit + 1)
+	query := tenant.Direct(tenant.DB(s.db, ctx)).Order("uuid DESC").Limit(filter.Limit + 1)
 	if filter.ActorID != nil {
 		query = query.Where("actor_uuid = ?", *filter.ActorID)
 	}

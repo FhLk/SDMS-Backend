@@ -16,6 +16,9 @@ func integrationConfig(t *testing.T, schema string) config.DatabaseConfig {
 	if dsn == "" {
 		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
 	}
+	if dsn != config.LocalTestDSN {
+		t.Fatal("integration tests require isolated local database")
+	}
 	return config.DatabaseConfig{
 		DSN:             dsn,
 		Schema:          schema,

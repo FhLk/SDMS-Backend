@@ -15,6 +15,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/FhLk/SDMS-Backend/internal/storagecleanup"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -135,7 +136,7 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 	}
 	return storagecleanup.Transaction(ctx, s.db, s.store, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 		var file model.File
-		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", fileID).Limit(1).Find(&file)
+		query := tenant.TopicChild(tx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", fileID).Limit(1).Find(&file)
 		if query.Error != nil {
 			return fmt.Errorf("find uploaded file: %w", query.Error)
 		}
@@ -152,7 +153,7 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 			return ErrFileAttached
 		case model.FileStaged:
 			var reserved int64
-			if err := tx.Model(&model.DraftFile{}).Where("file_uuid = ?", file.ID).Count(&reserved).Error; err != nil {
+			if err := tenant.DraftFile(tx).Model(&model.DraftFile{}).Where("file_uuid = ?", file.ID).Count(&reserved).Error; err != nil {
 				return err
 			}
 			if reserved > 0 {
@@ -161,7 +162,7 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 			if err := enqueue(file.ObjectKey); err != nil {
 				return err
 			}
-			if err := tx.Model(&file).Update("status", model.FileTrashed).Error; err != nil {
+			if err := tenant.TopicChild(tx).Model(&file).Update("status", model.FileTrashed).Error; err != nil {
 				return fmt.Errorf("mark uploaded file trashed: %w", err)
 			}
 			return nil
@@ -173,12 +174,43 @@ func (s *Service) Delete(ctx context.Context, fileID, userID uuid.UUID) error {
 
 // CleanupDeletions resumes committed deletions after outages or restarts.
 func (s *Service) CleanupDeletions(ctx context.Context) (int, error) {
-	return storagecleanup.Drain(ctx, s.db, s.store, cleanupBatchLimit)
+	return s.eachSchool(ctx, func(ctx context.Context) (int, error) {
+		return storagecleanup.Drain(ctx, s.db, s.store, cleanupBatchLimit)
+	})
 }
 
 // CleanupExpired marks expired, unreserved uploads and queues their objects.
 // จำกัดจำนวนต่อรอบเพื่อไม่ให้ process cleanup ยึด connection เป็นเวลานานเกินไป.
 func (s *Service) CleanupExpired(ctx context.Context) (int, error) {
+	return s.eachSchool(ctx, s.cleanupExpired)
+}
+
+// Maintenance has no browser session. Scope each pass to one school, continuing
+// with the remaining schools when a storage provider is unavailable.
+func (s *Service) eachSchool(ctx context.Context, run func(context.Context) (int, error)) (int, error) {
+	if tenant.ID(ctx) != uuid.Nil {
+		return run(ctx)
+	}
+	var ids []uuid.UUID
+	if err := s.db.WithContext(ctx).Model(&model.School{}).Pluck("id", &ids).Error; err != nil {
+		return 0, err
+	}
+	var total int
+	var failures []error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		count, err := run(tenant.WithSchool(ctx, id))
+		total += count
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return total, errors.Join(failures...)
+}
+
+func (s *Service) cleanupExpired(ctx context.Context) (int, error) {
 	cutoff := s.now().UTC().Add(-s.stagedTTL)
 	cleaned := 0
 	for cleaned < cleanupBatchLimit {
@@ -198,7 +230,7 @@ func (s *Service) cleanupOne(ctx context.Context, cutoff time.Time) (bool, error
 	found := false
 	err := storagecleanup.Transaction(ctx, s.db, nil, "", func(tx *gorm.DB, enqueue storagecleanup.Enqueue) error {
 		var file model.File
-		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		query := tenant.TopicChild(tx).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ? AND created_at < ?", model.FileStaged, cutoff).
 			Where("NOT EXISTS (SELECT 1 FROM draft_files d WHERE d.file_uuid = files.uuid)").
 			Order("created_at, uuid").Limit(1).Find(&file)
@@ -210,7 +242,7 @@ func (s *Service) cleanupOne(ctx context.Context, cutoff time.Time) (bool, error
 		}
 		// A draft may have committed after the candidate query took its
 		// snapshot but before we locked the file. Recheck under that lock.
-		update := tx.Model(&file).
+		update := tenant.TopicChild(tx).Model(&file).
 			Where("NOT EXISTS (SELECT 1 FROM draft_files WHERE file_uuid = ?)", file.ID).
 			Update("status", model.FileTrashed)
 		if update.Error != nil {
@@ -234,8 +266,8 @@ func (s *Service) loadTarget(ctx context.Context, topicID, fieldID, userID uuid.
 		return uploadTarget{}, ErrInvalidUpload
 	}
 	var topic model.Topic
-	query := s.db.WithContext(ctx).
-		Preload("AcademicYear").Preload("Division").
+	query := tenant.Direct(tenant.DB(s.db, ctx)).
+		Preload("AcademicYear", tenant.Direct).Preload("Division", tenant.Direct).
 		Where("uuid = ?", topicID).Limit(1).Find(&topic)
 	if query.Error != nil {
 		return uploadTarget{}, fmt.Errorf("find upload topic: %w", query.Error)
@@ -243,7 +275,7 @@ func (s *Service) loadTarget(ctx context.Context, topicID, fieldID, userID uuid.
 	if query.RowsAffected == 0 {
 		return uploadTarget{}, ErrTopicNotFound
 	}
-	if err := validateTarget(s.db.WithContext(ctx), topicID, fieldID, userID, false); err != nil {
+	if err := validateTarget(tenant.DB(s.db, ctx), topicID, fieldID, userID, false); err != nil {
 		return uploadTarget{}, err
 	}
 	return uploadTarget{topic: topic}, nil
@@ -251,7 +283,7 @@ func (s *Service) loadTarget(ctx context.Context, topicID, fieldID, userID uuid.
 
 func validateTarget(db *gorm.DB, topicID, fieldID, userID uuid.UUID, lock bool) error {
 	var topic model.Topic
-	query := db
+	query := tenant.Direct(db)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "SHARE"})
 	}
@@ -267,7 +299,7 @@ func validateTarget(db *gorm.DB, topicID, fieldID, userID uuid.UUID, lock bool) 
 	}
 
 	var field model.TopicField
-	result = db.Select("uuid", "type", "hidden_at").
+	result = tenant.TopicChild(db).Select("uuid", "type", "hidden_at").
 		Where("uuid = ? AND topic_uuid = ?", fieldID, topicID).Limit(1).Find(&field)
 	if result.Error != nil {
 		return fmt.Errorf("validate upload field: %w", result.Error)
@@ -280,9 +312,9 @@ func validateTarget(db *gorm.DB, topicID, fieldID, userID uuid.UUID, lock bool) 
 	}
 
 	var assigneeCount int64
-	if err := db.Model(&model.TopicAssignee{}).
+	if err := tenant.TopicChild(db).Model(&model.TopicAssignee{}).
 		Where("topic_uuid = ? AND user_uuid = ?", topicID, userID).
-		Where("user_uuid IN (?)", db.Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
+		Where("user_uuid IN (?)", tenant.Direct(db).Model(&model.User{}).Select("uuid").Where("is_admin = ?", false)).
 		Count(&assigneeCount).Error; err != nil {
 		return fmt.Errorf("validate upload assignee: %w", err)
 	}

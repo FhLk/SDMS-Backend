@@ -9,11 +9,18 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 | ใช้กับ issue | BE-02 สร้างตาราง + ข้อมูลเริ่มต้น |
 | ต้นแบบอ้างอิง | [SDMS Web App](https://claude.ai/artifact/6j9Vof6oUJjZNQWMWueyp2) |
 
-**14** ตาราง · **7** ชนิดช่องในฟอร์ม
+**15** ตาราง · **8** ชนิดช่องในฟอร์ม
 
 > initializer สร้าง schema จาก GORM models บนฐานข้อมูลว่างและรันซ้ำได้โดยไม่สร้างข้อมูลตั้งต้นซ้ำ
 
 ## 1. ข้อตกลง
+
+ทุกโรงเรียนใช้ schema เดียว ตาราง `schools` เก็บ `id` UUIDv7 เป็น PK, `code` varchar(50) ไม่ซ้ำ และ `name` varchar(200) โดยทั้งสามค่าห้ามว่าง การอัปเกรดจะผูกข้อมูลเดิมกับโรงเรียน `main` โดยเก็บ UUID ของแถวเดิมไว้
+
+ตาราง `accounts`, `divisions`, `academic_years`, `topics`, `audit_logs` และ `storage_deletions` มีคอลัมน์ `school_id UUID NOT NULL REFERENCES schools(id) ON DELETE RESTRICT` ไม่มีค่าเริ่มต้น FK แบบรวมตรวจโรงเรียนของหัวหน้าฝ่าย รวมถึงฝ่าย ปีการศึกษา และผู้สร้างของหัวข้อ
+
+ตารางลูกอ้างโรงเรียนผ่านบัญชีหรือหัวข้อเดิม ร่างและไฟล์ที่จองอ้างผ่านความสัมพันธ์กับหัวข้อ การเข้าถึง session ต้องตรวจโรงเรียนของบัญชีกับ JWT ด้วย
+
 
 ตาราง `audit_logs` เก็บประวัติการแก้ผู้ใช้ สิทธิ์ หัวหน้าฝ่าย ปีการศึกษา และหัวข้อ โดยบันทึกใน transaction เดียวกับข้อมูลที่เปลี่ยน ประกอบด้วย `uuid` (UUIDv7), `actor_uuid` (nullable UUID), `actor_name` (varchar 300), `action` (varchar 64), `resource` (varchar 32), `target_uuid` (nullable UUID), `metadata` (JSONB) และ `created_at` (timestamptz)
 
@@ -22,7 +29,7 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 - ทุกตารางอยู่ใน schema `sdms` (ตั้งด้วย `DB_SCHEMA`) และแอปตรวจตอนเริ่มว่า `current_schema()` ตรงกับค่าดังกล่าว
 - ชื่อตารางและคอลัมน์เป็น snake_case ตารางเป็นพหูพจน์ ตามค่าเริ่มต้นของ GORM จึงไม่ต้องตั้ง `TableName()`
 - ตารางหลักใช้ `uuid` ชนิด PostgreSQL `uuid` เป็น primary key โดยแอปสร้าง UUIDv7 ที่เรียงตามเวลา; `draft_files` ใช้ `file_uuid` เป็น primary key และ foreign key
-- ค่าธรรมชาติ `divisions.code`, `academic_years.year` และ `sessions.token_hash` ยังคงเป็น unique business key
+- รหัสฝ่ายและปีการศึกษาไม่ซ้ำภายในโรงเรียน ส่วน username และ token_hash ไม่ซ้ำทั้งระบบ
 - เวลาเก็บเป็น `timestamptz` ส่วน "วันนี้" และการตัดสินว่าส่งช้าคิดตามเวลาไทย (`Asia/Bangkok`)
 - ปีการศึกษาเก็บเป็น พ.ศ. (`2569`) ส่วน `due_date` เก็บเป็น `date` แบบ ค.ศ. แล้วแปลงเป็น พ.ศ. ตอนแสดง
 - ไม่ลบบุคลากรจริง ใช้ `deactivated_at` และไม่ embed `gorm.Model` เพราะระบบนี้ไม่ใช้ `deleted_at`
@@ -40,7 +47,7 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 
 ฐานข้อมูลเดิมเพิ่มเฉพาะสามตารางด้วย `go run ./cmd/migrate -personal-only` ตารางส่วนตัวเพิกถอนสิทธิ์ของ PUBLIC และ Supabase anon/authenticated เพื่อให้เข้าผ่าน API ที่ตรวจ session ของแอป runtime role ที่แยกจากเจ้าของต้องได้รับสิทธิ์ CRUD โดยผู้ดูแลฐานข้อมูล
 
-ใช้ `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` เพื่อให้ runtime role ที่ระบุมี USAGE ของ schema และ CRUD ของ 13 ตารางแอป ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT คำสั่งทำใน transaction และไม่ให้สิทธิ์กับตารางอื่น เช่นตาราง legacy หรือ PUBLIC/anon/authenticated ใช้ migration connection ที่เป็นเจ้าของตารางหรือมีสิทธิ์ GRANT และส่ง `-runtime-role` ร่วมกับ migration ปกติได้เพื่ออัปเดตสิทธิ์หลังสร้างตารางใหม่
+ใช้ `go run ./cmd/migrate -permissions-only -runtime-role sdms_app` เพื่อให้ runtime role ที่ระบุมี USAGE ของ schema และ CRUD ของ 13 ตารางแอป และ SELECT ของ schools ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT คำสั่งทำใน transaction และไม่ให้สิทธิ์กับตารางอื่น เช่นตาราง legacy หรือ PUBLIC/anon/authenticated ใช้ migration connection ที่เป็นเจ้าของตารางหรือมีสิทธิ์ GRANT และส่ง `-runtime-role` ร่วมกับ migration ปกติได้เพื่ออัปเดตสิทธิ์หลังสร้างตารางใหม่
 
 ## 2. ER diagram
 
@@ -48,6 +55,17 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 
 ```mermaid
 erDiagram
+  schools {
+    uuid id PK
+    varchar code UK
+    varchar name
+  }
+  schools ||--o{ accounts : "มี"
+  schools ||--o{ divisions : "มี"
+  schools ||--o{ academic_years : "มี"
+  schools ||--o{ topics : "มี"
+  schools ||--o{ audit_logs : "มี"
+  schools ||--o{ storage_deletions : "มี"
   accounts |o--o| divisions : "เป็นหัวหน้า"
   academic_years ||--o{ topics : "มี"
   divisions ||--o{ topics : "เปิด"
@@ -62,6 +80,7 @@ erDiagram
   accounts ||--o{ files : "อัปโหลด"
   accounts ||--o{ sessions : "เข้าสู่ระบบ"
   accounts {
+    uuid school_id FK
     uuid uuid PK
     varchar username UK
     text password_hash
@@ -80,19 +99,22 @@ erDiagram
     timestamptz expires_at
   }
   divisions {
+    uuid school_id FK
     uuid uuid PK
-    varchar code UK
+    varchar code
     varchar name
     varchar short_name
     uuid head_user_uuid FK,UK
   }
   academic_years {
+    uuid school_id FK
     uuid uuid PK
-    smallint year UK
+    smallint year
     boolean is_current
     smallint current_semester
   }
   topics {
+    uuid school_id FK
     uuid uuid PK
     uuid division_uuid FK
     uuid academic_year_uuid FK
@@ -143,7 +165,7 @@ erDiagram
 | กติกา | constraint | รหัส error ของ PostgreSQL → HTTP |
 | --- | --- | --- |
 | 1 คนส่งคำตอบได้ 1 ชุดต่อหัวข้อ | `uq_submissions_topic_user` | `23505` → 409 |
-| ปีการศึกษาปัจจุบันมีได้ปีเดียว | `uq_academic_years_current` | `23505` → 409 |
+| ปีการศึกษาปัจจุบันมีได้ปีเดียวต่อโรงเรียน | `uq_academic_years_school_current` | `23505` → 409 |
 | 1 คนเป็นหัวหน้าได้ฝ่ายเดียว | `idx_divisions_head_user_uuid` | `23505` → 409 |
 | ลบหัวข้อที่มีคำตอบแล้วไม่ได้ | `fk_submissions_topic` (RESTRICT) | `23503` → 409 |
 | ชนิดช่องต้องเป็น 1 ใน 8 ชนิด | `chk_topic_fields_type` | `23514` → 400 |
@@ -240,7 +262,7 @@ erDiagram
 **คีย์และ index**
 
 - PK uuid
-- UNIQUE code
+- UNIQUE (school_id, code)
 - UNIQUE head_user_uuid (1 คนเป็นหัวหน้าได้ฝ่ายเดียว)
 - FK head_user_uuid → accounts ON DELETE SET NULL
 
@@ -263,8 +285,8 @@ erDiagram
 **คีย์และ index**
 
 - PK uuid
-- UNIQUE year
-- UNIQUE uq_academic_years_current (is_current) WHERE is_current
+- UNIQUE (school_id, year)
+- UNIQUE uq_academic_years_school_current (school_id) WHERE is_current
 - CHECK current_semester IN (1,2)
 
 **หมายเหตุ**
@@ -417,7 +439,7 @@ erDiagram
 | คอลัมน์ | ความหมาย |
 | --- | --- |
 | `uuid` | UUIDv7 ประจำรายการ |
-| `object_key` | key ภายใน storage ห้ามว่างและห้ามซ้ำ ใช้ร่วมกันได้ทั้งไฟล์และรูปโปรไฟล์ |
+| `object_key` | key ภายใน storage ห้ามว่างและห้ามซ้ำในโรงเรียนเดียวกัน ใช้ร่วมกันได้ทั้งไฟล์และรูปโปรไฟล์ |
 | `attempts` | จำนวนครั้งที่ worker รับงาน เริ่มที่ 0 |
 | `next_retry_at` | เวลาที่รับงานได้ครั้งถัดไป มีดัชนีสำหรับค้นงานที่ถึงกำหนด |
 | `created_at` | เวลาที่สร้างรายการ |
@@ -427,7 +449,7 @@ erDiagram
 #### โครงสร้าง object key ใน R2
 
 - รูปแบบ: `<prefix>/<ปีการศึกษา>/<รหัสฝ่าย>/<topic_uuid>/<file_uuid>.<นามสกุล>`
-- ค่าเริ่มต้นของ prefix คือ `sdms` และปรับได้ด้วย `R2_PREFIX`
+- คง `R2_PREFIX` เดิมของ main และเลือก bucket จาก school_id สำหรับไฟล์ทุกชนิดรวมถึงงานลบเบื้องหลัง
 - prefix ใน R2 เป็นส่วนหนึ่งของ object key ไม่ใช่โฟลเดอร์จริง จึงไม่ต้องมีตาราง cache โฟลเดอร์
 
 ## 5. รูปแบบ JSON
@@ -493,7 +515,7 @@ object ที่ key คือ `topic_fields.uuid` (เป็นข้อคว�
 
 ### academic_years
 
-1 แถวสำหรับปีปัจจุบัน เช่น `year = 2569`, `is_current = true`, `current_semester = 1` (ภาคเรียนที่ 1 ราว พ.ค.–ต.ค.)
+1 แถวต่อโรงเรียนสำหรับปีปัจจุบัน เช่น `year = 2569`, `is_current = true`, `current_semester = 1` (ภาคเรียนที่ 1 ราว พ.ค.–ต.ค.)
 
 ### แอดมินคนแรก
 
@@ -536,7 +558,7 @@ func (m *IDModel) BeforeCreate(_ *gorm.DB) error {
 
 ไฟล์เดิมใช้ `bigint` และ natural primary keys ดังนี้
 
-`internal/model/models.go`
+ตัวอย่างโค้ดรุ่นโรงเรียนเดียวด้านล่างเก็บไว้สำหรับอ้างอิงย้อนหลัง โครงสร้างที่ใช้งานปัจจุบันดู [models](internal/model/) และ [migration](internal/migration/schools.go)
 
 ```go
 // Package model: GORM models ของ SDMS — ตรงกับพจนานุกรมข้อมูล

@@ -1,31 +1,21 @@
 package topic
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestTopicServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -67,7 +57,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 
 	service := NewService(tx)
 	title := "BE-08 " + suffix
-	created, err := service.Create(context.Background(), CreateInput{
+	created, err := service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  divisions[0].ID,
 		CreatedByID: users[0].ID,
 		Title:       " " + title + " ",
@@ -135,7 +125,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 	// เมื่อระบุรายชื่อเอง ต้องสร้าง assignment เฉพาะคนที่เลือกและปฏิเสธคนที่ไม่เข้าเงื่อนไข.
 	selectedAssignees := []uuid.UUID{users[2].ID}
 	selectedTitle := title + " selected assignee"
-	selectedTopic, err := service.Create(context.Background(), CreateInput{
+	selectedTopic, err := service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  divisions[0].ID,
 		CreatedByID: users[0].ID,
 		Title:       selectedTitle,
@@ -152,7 +142,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 
 	ineligibleAssignees := []uuid.UUID{users[3].ID}
 	ineligibleTitle := title + " ineligible assignee"
-	_, err = service.Create(context.Background(), CreateInput{
+	_, err = service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  divisions[0].ID,
 		CreatedByID: users[0].ID,
 		Title:       ineligibleTitle,
@@ -168,7 +158,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 
 	// validation ต้องเกิดก่อนเริ่มเขียน จึงไม่มีหัวข้อค้างเมื่อ choice มีตัวเลือกไม่ครบ.
 	invalidTitle := title + " invalid"
-	_, err = service.Create(context.Background(), CreateInput{
+	_, err = service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  divisions[0].ID,
 		CreatedByID: users[0].ID,
 		Title:       invalidTitle,
@@ -194,7 +184,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create empty division: %v", err)
 	}
 	emptyTitle := title + " empty division"
-	emptyDivisionTopic, err := service.Create(context.Background(), CreateInput{
+	emptyDivisionTopic, err := service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  emptyDivision.ID,
 		CreatedByID: users[0].ID,
 		Title:       emptyTitle,
@@ -215,7 +205,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("clear current year for test: %v", err)
 	}
 	noYearTitle := title + " no year"
-	_, err = service.Create(context.Background(), CreateInput{
+	_, err = service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  divisions[0].ID,
 		CreatedByID: users[0].ID,
 		Title:       noYearTitle,
@@ -229,15 +219,7 @@ func TestTopicServiceWithPostgreSQL(t *testing.T) {
 }
 
 func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -269,7 +251,7 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 
 	service := NewService(tx)
 	initialAssignees := []uuid.UUID{creator.ID, secondAssignee.ID}
-	created, err := service.Create(context.Background(), CreateInput{
+	created, err := service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  division.ID,
 		CreatedByID: creator.ID,
 		Title:       "BE-09 " + suffix,
@@ -299,14 +281,14 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	onlySecondAssignee := []uuid.UUID{secondAssignee.ID}
-	_, err = service.Update(context.Background(), created.ID, UpdateInput{AssigneeIDs: &onlySecondAssignee})
+	_, err = service.Update(testutil.MainContext(), created.ID, UpdateInput{AssigneeIDs: &onlySecondAssignee})
 	if !errors.Is(err, ErrAssigneeHasSubmission) {
 		t.Fatalf("Update(remove submitted assignee) error = %v, want ErrAssigneeHasSubmission", err)
 	}
 	assertTopicRelatedCount(t, tx, &model.TopicAssignee{}, "topic_uuid = ?", 2, created.ID)
 
 	onlySubmittedAssignee := []uuid.UUID{creator.ID}
-	updatedAssignees, err := service.Update(context.Background(), created.ID, UpdateInput{AssigneeIDs: &onlySubmittedAssignee})
+	updatedAssignees, err := service.Update(testutil.MainContext(), created.ID, UpdateInput{AssigneeIDs: &onlySubmittedAssignee})
 	if err != nil {
 		t.Fatalf("Update(remove unsubmitted assignee) error = %v", err)
 	}
@@ -320,7 +302,7 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 		{ID: unusedField.ID, Position: 2, Type: model.FieldDate, Label: unusedField.Label},
 		{ID: retainedField.ID, Position: 3, Type: retainedField.Type, Label: retainedField.Label, Options: []string{"หนึ่ง", "สอง"}},
 	}
-	_, err = service.Update(context.Background(), created.ID, UpdateInput{Fields: &typeChangedFields})
+	_, err = service.Update(testutil.MainContext(), created.ID, UpdateInput{Fields: &typeChangedFields})
 	if !errors.Is(err, ErrFieldTypeLocked) {
 		t.Fatalf("Update(type change) error = %v, want ErrFieldTypeLocked", err)
 	}
@@ -351,7 +333,7 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 			Required: &required,
 		},
 	}
-	updated, err := service.Update(context.Background(), created.ID, UpdateInput{
+	updated, err := service.Update(testutil.MainContext(), created.ID, UpdateInput{
 		Title:    &updatedTitle,
 		DueDate:  &updatedDueDate,
 		IsSecret: &isSecret,
@@ -376,7 +358,7 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	}
 	assertTopicRelatedCount(t, tx, &model.TopicField{}, "uuid = ?", 0, unusedField.ID)
 
-	closed, err := service.SetOpen(context.Background(), created.ID, false)
+	closed, err := service.SetOpen(testutil.MainContext(), created.ID, false)
 	if err != nil {
 		t.Fatalf("SetOpen(false) error = %v", err)
 	}
@@ -384,21 +366,21 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("closed topic = %+v", closed)
 	}
 	lastClosedAt := *closed.ClosedAt
-	closedAgain, err := service.SetOpen(context.Background(), created.ID, false)
+	closedAgain, err := service.SetOpen(testutil.MainContext(), created.ID, false)
 	if err != nil {
 		t.Fatalf("SetOpen(false again) error = %v", err)
 	}
 	if closedAgain.ClosedAt == nil || !closedAgain.ClosedAt.Equal(lastClosedAt) || !closedAgain.UpdatedAt.Equal(closed.UpdatedAt) {
 		t.Fatalf("idempotent close changed timestamps: first=%+v second=%+v", closed, closedAgain)
 	}
-	reopened, err := service.SetOpen(context.Background(), created.ID, true)
+	reopened, err := service.SetOpen(testutil.MainContext(), created.ID, true)
 	if err != nil {
 		t.Fatalf("SetOpen(true) error = %v", err)
 	}
 	if !reopened.IsOpen || reopened.ClosedAt == nil || !reopened.ClosedAt.Equal(lastClosedAt) {
 		t.Fatalf("reopened topic = %+v", reopened)
 	}
-	reopenedAgain, err := service.SetOpen(context.Background(), created.ID, true)
+	reopenedAgain, err := service.SetOpen(testutil.MainContext(), created.ID, true)
 	if err != nil {
 		t.Fatalf("SetOpen(true again) error = %v", err)
 	}
@@ -406,12 +388,12 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("idempotent reopen changed updated_at: first=%s second=%s", reopened.UpdatedAt, reopenedAgain.UpdatedAt)
 	}
 
-	if err := service.Delete(context.Background(), created.ID); !errors.Is(err, ErrTopicHasSubmissions) {
+	if err := service.Delete(testutil.MainContext(), created.ID); !errors.Is(err, ErrTopicHasSubmissions) {
 		t.Fatalf("Delete(topic with submission) error = %v, want ErrTopicHasSubmissions", err)
 	}
 	assertTopicRelatedCount(t, tx, &model.Topic{}, "uuid = ?", 1, created.ID)
 
-	deletable, err := service.Create(context.Background(), CreateInput{
+	deletable, err := service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  division.ID,
 		CreatedByID: creator.ID,
 		Title:       "BE-09 delete " + suffix,
@@ -421,10 +403,10 @@ func TestTopicManagementServiceWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create(deletable) error = %v", err)
 	}
-	if err := service.Delete(context.Background(), deletable.ID); err != nil {
+	if err := service.Delete(testutil.MainContext(), deletable.ID); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
-	if _, err := service.Get(context.Background(), deletable.ID); !errors.Is(err, ErrTopicNotFound) {
+	if _, err := service.Get(testutil.MainContext(), deletable.ID); !errors.Is(err, ErrTopicNotFound) {
 		t.Fatalf("Get(deleted topic) error = %v, want ErrTopicNotFound", err)
 	}
 }

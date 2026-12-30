@@ -10,6 +10,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/audit"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -76,7 +77,7 @@ func NewUserService(db *gorm.DB) *UserService {
 // ListUsers คืนบุคลากรทั้งหมด รวมบัญชีที่ปิดใช้งาน เพื่อให้แอดมินเปิดกลับได้.
 func (s *UserService) ListUsers(ctx context.Context) ([]model.User, error) {
 	users := make([]model.User, 0)
-	err := s.db.WithContext(ctx).
+	err := tenant.Direct(tenant.DB(s.db, ctx)).
 		Order("accounts.first_name").
 		Order("accounts.last_name").
 		Order("accounts.username").
@@ -84,7 +85,7 @@ func (s *UserService) ListUsers(ctx context.Context) ([]model.User, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
-	if err := attachUniversalDivisions(s.db.WithContext(ctx), users); err != nil {
+	if err := attachUniversalDivisions(tenant.DB(s.db, ctx), users); err != nil {
 		return nil, err
 	}
 	return users, nil
@@ -94,7 +95,7 @@ func (s *UserService) ListUsers(ctx context.Context) ([]model.User, error) {
 // deactivated accounts into the public read path.
 func (s *UserService) ListActiveUsers(ctx context.Context) ([]model.User, error) {
 	users := make([]model.User, 0)
-	err := s.db.WithContext(ctx).
+	err := tenant.Direct(tenant.DB(s.db, ctx)).
 		Where("accounts.deactivated_at IS NULL").
 		Order("accounts.first_name").
 		Order("accounts.last_name").
@@ -103,7 +104,7 @@ func (s *UserService) ListActiveUsers(ctx context.Context) ([]model.User, error)
 	if err != nil {
 		return nil, fmt.Errorf("list active users: %w", err)
 	}
-	if err := attachUniversalDivisions(s.db.WithContext(ctx), users); err != nil {
+	if err := attachUniversalDivisions(tenant.DB(s.db, ctx), users); err != nil {
 		return nil, err
 	}
 	return users, nil
@@ -122,8 +123,9 @@ func (s *UserService) CreateUser(ctx context.Context, input CreateUserInput) (mo
 	}
 
 	var created model.User
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		user := model.User{
+			SchoolID:     tenant.ID(ctx),
 			Username:     input.Username,
 			PasswordHash: string(passwordHash),
 			Prefix:       input.Prefix,
@@ -163,11 +165,11 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 	}
 
 	var updated model.User
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		// Serialize role/activation changes before taking a target row lock.
 		// Locking only the target allows two admins to remove each other.
 		if input.IsAdmin != nil || input.IsActive != nil {
-			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('sdms.active_admins'))").Error; err != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext(?))", tenant.ID(ctx).String()).Error; err != nil {
 				return fmt.Errorf("lock administrator changes: %w", err)
 			}
 		}
@@ -178,7 +180,7 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 		removesAdmin := (input.IsAdmin != nil && !*input.IsAdmin) || (input.IsActive != nil && !*input.IsActive)
 		if current.IsAdmin && current.DeactivatedAt == nil && removesAdmin {
 			var remaining int64
-			if err := tx.Model(&model.User{}).Where("is_admin AND deactivated_at IS NULL AND uuid <> ?", userID).Count(&remaining).Error; err != nil {
+			if err := tenant.Direct(tx).Model(&model.User{}).Where("is_admin AND deactivated_at IS NULL AND uuid <> ?", userID).Count(&remaining).Error; err != nil {
 				return fmt.Errorf("count remaining active administrators: %w", err)
 			}
 			if remaining == 0 {
@@ -220,7 +222,7 @@ func (s *UserService) UpdateUser(ctx context.Context, userID uuid.UUID, input Up
 		}
 
 		if len(updates) > 0 {
-			if err := tx.Model(&model.User{}).Where("uuid = ?", userID).Updates(updates).Error; err != nil {
+			if err := tenant.Direct(tx).Model(&model.User{}).Where("uuid = ?", userID).Updates(updates).Error; err != nil {
 				if errors.Is(err, gorm.ErrDuplicatedKey) {
 					return ErrUsernameExists
 				}
@@ -265,11 +267,11 @@ func (s *UserService) ResetPassword(ctx context.Context, userID uuid.UUID, passw
 		return fmt.Errorf("hash user password: %w", err)
 	}
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := findUser(tx, userID, true); err != nil {
 			return err
 		}
-		if err := tx.Model(&model.User{}).
+		if err := tenant.Direct(tx).Model(&model.User{}).
 			Where("uuid = ?", userID).
 			Update("password_hash", string(passwordHash)).Error; err != nil {
 			return fmt.Errorf("update user password: %w", err)
@@ -394,7 +396,7 @@ func validateRequiredText(field, value string, maximum int) error {
 }
 
 func findUser(db *gorm.DB, userID uuid.UUID, lock bool) (model.User, error) {
-	query := db
+	query := tenant.Direct(db)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
@@ -417,7 +419,7 @@ func findUser(db *gorm.DB, userID uuid.UUID, lock bool) (model.User, error) {
 
 func listUniversalDivisions(db *gorm.DB) ([]model.Division, error) {
 	divisions := make([]model.Division, 0)
-	if err := db.Order("sort_order, code").Find(&divisions).Error; err != nil {
+	if err := tenant.Direct(db).Order("sort_order, code").Find(&divisions).Error; err != nil {
 		return nil, fmt.Errorf("list universal user divisions: %w", err)
 	}
 	return divisions, nil
@@ -435,7 +437,7 @@ func attachUniversalDivisions(db *gorm.DB, users []model.User) error {
 }
 
 func revokeUserSessions(db *gorm.DB, userID uuid.UUID) error {
-	if err := db.Where("user_uuid = ?", userID).Delete(&model.Session{}).Error; err != nil {
+	if err := tenant.Session(db).Where("user_uuid = ?", userID).Delete(&model.Session{}).Error; err != nil {
 		return fmt.Errorf("revoke user sessions: %w", err)
 	}
 	return nil
@@ -447,7 +449,7 @@ func removeOpenUnsubmittedAssignments(db *gorm.DB, userID uuid.UUID) error {
 	result := db.Exec(`
 		DELETE FROM topic_assignees AS ta
 		USING topics AS t
-		WHERE ta.topic_uuid = t.uuid
+		WHERE t.school_id = ? AND ta.topic_uuid = t.uuid
 		  AND ta.user_uuid = ?
 		  AND t.is_open = TRUE
 		  AND NOT EXISTS (
@@ -456,7 +458,7 @@ func removeOpenUnsubmittedAssignments(db *gorm.DB, userID uuid.UUID) error {
 			WHERE s.topic_uuid = ta.topic_uuid
 			  AND s.user_uuid = ta.user_uuid
 		  )
-	`, userID)
+	`, tenant.School(db), userID)
 	if result.Error != nil {
 		return fmt.Errorf("remove open topic assignments: %w", result.Error)
 	}

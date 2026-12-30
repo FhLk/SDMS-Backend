@@ -12,6 +12,7 @@ import (
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -82,7 +83,7 @@ func Sync(ctx context.Context, db *gorm.DB, dataset Dataset, repairEmptyTopics b
 	}
 
 	var result Result
-	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(db, ctx).Transaction(func(tx *gorm.DB) error {
 		divisionIDs, err := loadDivisionIDs(tx)
 		if err != nil {
 			return err
@@ -146,7 +147,7 @@ func Sync(ctx context.Context, db *gorm.DB, dataset Dataset, repairEmptyTopics b
 		}
 		sort.Strings(headCodes)
 		if len(headCodes) > 0 {
-			if err := tx.Model(&model.Division{}).
+			if err := tenant.Direct(tx).Model(&model.Division{}).
 				Where("code IN ?", headCodes).
 				Update("head_user_uuid", nil).Error; err != nil {
 				return fmt.Errorf("clear sample division heads: %w", err)
@@ -232,7 +233,7 @@ func validate(dataset Dataset) error {
 
 func loadDivisionIDs(db *gorm.DB) (map[string]uuid.UUID, error) {
 	var divisions []model.Division
-	if err := db.Order("sort_order, code").Find(&divisions).Error; err != nil {
+	if err := tenant.Direct(db).Order("sort_order, code").Find(&divisions).Error; err != nil {
 		return nil, fmt.Errorf("list divisions for sample data: %w", err)
 	}
 	result := make(map[string]uuid.UUID, len(divisions))
@@ -252,9 +253,9 @@ type missingAssignment struct {
 // original assignment snapshot when account state changes later.
 func repairEmptyOpenTopics(db *gorm.DB) (int, int, error) {
 	var missing []missingAssignment
-	err := db.Table("topics AS t").
+	err := tenant.Direct(db).Table("topics AS t").
 		Select("t.uuid AS topic_uuid, u.uuid AS user_uuid").
-		Joins("CROSS JOIN accounts AS u").
+		Joins("JOIN accounts AS u ON u.school_id=t.school_id").
 		Where("t.is_open = ?", true).
 		Where("u.deactivated_at IS NULL").
 		Where("u.is_admin = ?", false).

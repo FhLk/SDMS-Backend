@@ -1,18 +1,18 @@
 package notification
 
 import (
-	"context"
-	"github.com/FhLk/SDMS-Backend/internal/model"
-	"github.com/FhLk/SDMS-Backend/internal/testutil"
-	"github.com/google/uuid"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
+	"github.com/google/uuid"
 )
 
 func TestNotificationPrivacyDedupAndDateBoundariesWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	users := []model.User{{Username: "one", FirstName: "One", PasswordHash: "test"}, {Username: "two", FirstName: "Two", PasswordHash: "test"}}
 	if err := db.Create(&users).Error; err != nil {
 		t.Fatal(err)

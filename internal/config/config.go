@@ -94,6 +94,7 @@ type UploadConfig struct {
 	Driver          string
 	LocalDirectory  string
 	R2              R2Config
+	SchoolR2        map[string]R2Config
 	StagedTTL       time.Duration
 	CleanupInterval time.Duration
 }
@@ -125,8 +126,10 @@ func LoadForMigration() (Config, error) {
 func load(databaseURLOverride string) (Config, error) {
 	// godotenv does not overwrite variables already present in the process
 	// environment, so deployment secrets take precedence over local .env values.
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Config{}, fmt.Errorf("read .env: %w", err)
+	if os.Getenv("SDMS_LOCAL_TEST") != "1" {
+		if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("read .env: %w", err)
+		}
 	}
 
 	// PORT is supported as a fallback for hosting platforms that inject it.
@@ -255,6 +258,7 @@ func loadUploadConfig() (UploadConfig, error) {
 		CleanupInterval: cleanupInterval,
 	}
 	if driver == "r2" {
+		result.SchoolR2 = schoolBuckets(result.R2, os.Environ())
 		required := map[string]string{
 			"R2_ACCOUNT_ID":        result.R2.AccountID,
 			"R2_ACCESS_KEY_ID":     result.R2.AccessKeyID,

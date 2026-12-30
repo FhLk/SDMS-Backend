@@ -12,6 +12,7 @@ import (
 )
 
 func main() {
+	schoolsOnly := flag.Bool("schools-only", false, "Upgrade existing SDMS school ownership without legacy repairs")
 	personalOnly := flag.Bool("personal-only", false, "Add private drafts and notifications to an existing database")
 	fieldTypesOnly := flag.Bool("field-types-only", false, "Enable all supported topic field types in an existing database")
 	flag.BoolVar(fieldTypesOnly, "link-fields-only", false, "Alias for -field-types-only")
@@ -20,13 +21,13 @@ func main() {
 	flag.Parse()
 	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
 	narrowModes := 0
-	for _, enabled := range []bool{*personalOnly, *fieldTypesOnly, *permissionsOnly} {
+	for _, enabled := range []bool{*schoolsOnly, *personalOnly, *fieldTypesOnly, *permissionsOnly} {
 		if enabled {
 			narrowModes++
 		}
 	}
 	if narrowModes > 1 {
-		log.Fatal("choose only one of -personal-only, -field-types-only or -permissions-only")
+		log.Fatal("choose only one of -schools-only, -personal-only, -field-types-only or -permissions-only")
 	}
 	if *permissionsOnly && *runtimeRole == "" {
 		log.Fatal("-permissions-only requires -runtime-role")
@@ -59,6 +60,9 @@ func main() {
 
 	// สร้างตารางและ seed ด้วยเวลาปัจจุบันเพื่อเลือกปีการศึกษาและภาคเรียน.
 	migrate := func() error { return migration.Up(db, time.Now()) }
+	if *schoolsOnly {
+		migrate = func() error { return migration.Schools(db) }
+	}
 	if *personalOnly {
 		migrate = func() error { return migration.PersonalWorkspace(db) }
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"github.com/FhLk/SDMS-Backend/internal/upload"
 	"log"
 
 	"github.com/FhLk/SDMS-Backend/internal/apperror"
@@ -19,6 +20,9 @@ func handleError(c fiber.Ctx, err error) error {
 	var appErr *apperror.Error
 	var fiberErr *fiber.Error
 	switch {
+	case errors.Is(err, upload.ErrSchoolStorage):
+		status = fiber.StatusServiceUnavailable
+		message = "Storage unavailable for this school"
 	case errors.As(err, &appErr):
 		// Application errors have an explicit, frontend-friendly error contract.
 		status = appErr.Status

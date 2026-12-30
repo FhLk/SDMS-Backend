@@ -43,6 +43,11 @@ export class SDMSContainer extends DurableObject {
 				instance: "lite",
 				enableInternet: true,
 				env: {
+					...Object.fromEntries(
+						Object.entries(this.env).filter(
+							([key, value]) => key.startsWith("R2_SCHOOL_") && typeof value === "string",
+						),
+					),
 					SERVER_HOST: "0.0.0.0",
 					SERVER_PORT: String(API_PORT),
 					DATABASE_URL: this.env.DATABASE_URL,

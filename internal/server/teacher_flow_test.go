@@ -3,7 +3,6 @@ package server
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -30,7 +29,7 @@ import (
 
 func TestTeacherWorkflowWithPostgreSQL(t *testing.T) {
 	db := testutil.PostgreSQL(t)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 	accounts := admin.NewUserService(db)
 	createUser := func(username string, isAdmin bool) model.User {
 		t.Helper()

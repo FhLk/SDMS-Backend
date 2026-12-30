@@ -1,29 +1,20 @@
 package topic
 
 import (
-	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -68,7 +59,7 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 pending "+suffix, "2026-10-14"),
 		createListIntegrationTopic(t, service, division.ID, users[0].ID, assigneeIDs, "BE-10 closed "+suffix, "2026-10-09"),
 	}
-	if _, err := service.SetOpen(context.Background(), topics[4].ID, false); err != nil {
+	if _, err := service.SetOpen(testutil.MainContext(), topics[4].ID, false); err != nil {
 		t.Fatalf("close topic: %v", err)
 	}
 	submissions := []model.Submission{
@@ -89,7 +80,7 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create submissions: %v", err)
 	}
 
-	listedDivisions, err := service.ListDivisions(context.Background())
+	listedDivisions, err := service.ListDivisions(testutil.MainContext())
 	if err != nil {
 		t.Fatalf("ListDivisions() error = %v", err)
 	}
@@ -99,7 +90,7 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 		}
 	}
 
-	result, err := service.ListDivisionTopics(context.Background(), division.Code, nil, users[1].ID)
+	result, err := service.ListDivisionTopics(testutil.MainContext(), division.Code, nil, users[1].ID)
 	if err != nil {
 		t.Fatalf("ListDivisionTopics() error = %v", err)
 	}
@@ -133,7 +124,7 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 	}
 
 	// ผู้บริหารเลือกเป็นผู้ต้องส่งได้เหมือนบัญชีที่เปิดใช้งานอื่น.
-	executiveResult, err := service.ListDivisionTopics(context.Background(), division.Code, &currentYear.Year, users[2].ID)
+	executiveResult, err := service.ListDivisionTopics(testutil.MainContext(), division.Code, &currentYear.Year, users[2].ID)
 	if err != nil {
 		t.Fatalf("ListDivisionTopics(executive) error = %v", err)
 	}
@@ -146,19 +137,19 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 		}
 	}
 
-	_, err = service.ListDivisionTopics(context.Background(), "missing", nil, users[1].ID)
+	_, err = service.ListDivisionTopics(testutil.MainContext(), "missing", nil, users[1].ID)
 	if !errors.Is(err, admin.ErrDivisionNotFound) {
 		t.Fatalf("missing division error = %v, want ErrDivisionNotFound", err)
 	}
 	invalidYear := int16(2300)
-	_, err = service.ListDivisionTopics(context.Background(), division.Code, &invalidYear, users[1].ID)
+	_, err = service.ListDivisionTopics(testutil.MainContext(), division.Code, &invalidYear, users[1].ID)
 	var validationErr *admin.ValidationError
 	if !errors.As(err, &validationErr) || validationErr.Field != "year" {
 		t.Fatalf("invalid year error = %v, want year ValidationError", err)
 	}
 
 	missingYear := findUnusedAcademicYear(t, tx)
-	_, err = service.ListDivisionTopics(context.Background(), division.Code, &missingYear, users[1].ID)
+	_, err = service.ListDivisionTopics(testutil.MainContext(), division.Code, &missingYear, users[1].ID)
 	if !errors.Is(err, ErrTopicAcademicYearNotFound) {
 		t.Fatalf("missing year error = %v, want ErrTopicAcademicYearNotFound", err)
 	}
@@ -166,7 +157,7 @@ func TestListDivisionTopicsWithPostgreSQL(t *testing.T) {
 
 func createListIntegrationTopic(t *testing.T, service *Service, divisionID, creatorID uuid.UUID, assigneeIDs []uuid.UUID, title, dueDate string) model.Topic {
 	t.Helper()
-	created, err := service.Create(context.Background(), CreateInput{
+	created, err := service.Create(testutil.MainContext(), CreateInput{
 		DivisionID:  divisionID,
 		CreatedByID: creatorID,
 		Title:       title,

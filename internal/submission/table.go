@@ -11,6 +11,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/authorization"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -63,7 +64,7 @@ func (s *Service) ListTopicTable(ctx context.Context, topicID uuid.UUID, profile
 	}
 
 	var result TopicTable
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		topic, err := loadSubmissionTopic(tx, topicID, true)
 		if err != nil {
 			return err
@@ -92,7 +93,7 @@ func (s *Service) ListPendingNames(ctx context.Context, topicID uuid.UUID, profi
 	}
 
 	users := make([]model.User, 0)
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		topic, err := loadSubmissionTopic(tx, topicID, true)
 		if err != nil {
 			return err
@@ -100,7 +101,7 @@ func (s *Service) ListPendingNames(ctx context.Context, topicID uuid.UUID, profi
 		if !authorization.CanViewPendingNames(profile, topic) {
 			return ErrForbidden
 		}
-		if err := tx.Table("accounts").
+		if err := tenant.Direct(tx).Table("accounts").
 			Select("accounts.*").
 			Joins("JOIN topic_assignees ON topic_assignees.user_uuid = accounts.uuid AND topic_assignees.topic_uuid = ?", topic.ID).
 			Joins("LEFT JOIN submissions ON submissions.topic_uuid = topic_assignees.topic_uuid AND submissions.user_uuid = topic_assignees.user_uuid").
@@ -120,7 +121,7 @@ func (s *Service) ListPendingNames(ctx context.Context, topicID uuid.UUID, profi
 
 func queryTopicTableRows(db *gorm.DB, topic model.Topic, profile auth.Profile, statusFilter string, now time.Time) ([]TopicTableRow, error) {
 	databaseRows := make([]topicTableDatabaseRow, 0)
-	query := db.Table("topic_assignees").
+	query := db.Table("topic_assignees").Where("accounts.school_id=? AND topic_assignees.topic_uuid IN (SELECT uuid FROM topics WHERE school_id=?)", tenant.School(db), tenant.School(db)).
 		Select(`
 			accounts.uuid AS user_uuid,
 			accounts.username,
@@ -201,7 +202,7 @@ func listTableFiles(db *gorm.DB, fields []model.TopicField, rows []topicTableDat
 		fieldIDs = append(fieldIDs, field.ID)
 	}
 	var files []model.File
-	if err := db.Where("submission_uuid IN ? AND field_uuid IN ? AND status = ?", submissionIDs, fieldIDs, model.FileAttached).
+	if err := tenant.TopicChild(db).Where("submission_uuid IN ? AND field_uuid IN ? AND status = ?", submissionIDs, fieldIDs, model.FileAttached).
 		Order("submission_uuid, field_uuid, position, created_at, uuid").Find(&files).Error; err != nil {
 		return nil, fmt.Errorf("list topic table files: %w", err)
 	}

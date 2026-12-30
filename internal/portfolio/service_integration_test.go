@@ -3,30 +3,21 @@ package portfolio
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -97,7 +88,7 @@ func TestPortfolioServiceWithPostgreSQL(t *testing.T) {
 		"be16/other":  []byte("other-user-content"),
 	}}
 	service := NewService(tx, store)
-	ctx := context.Background()
+	ctx := testutil.MainContext()
 
 	all, err := service.List(ctx, ListInput{UserID: owner.ID})
 	if err != nil {
@@ -283,7 +274,7 @@ func createPortfolioFile(
 
 func assertPortfolioSearch(t *testing.T, service *Service, userID uuid.UUID, query string, wantSubmission uuid.UUID) {
 	t.Helper()
-	result, err := service.List(context.Background(), ListInput{UserID: userID, Query: query})
+	result, err := service.List(testutil.MainContext(), ListInput{UserID: userID, Query: query})
 	if err != nil {
 		t.Fatalf("List(q=%q) error = %v", query, err)
 	}

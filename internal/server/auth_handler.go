@@ -63,6 +63,7 @@ type divisionResponse struct {
 }
 
 type meResponse struct {
+	School        model.School       `json:"school"`
 	ID            uuid.UUID          `json:"user_id"`
 	Username      string             `json:"username"`
 	Prefix        string             `json:"prefix"`
@@ -174,6 +175,7 @@ func mapAuthError(err error) error {
 
 func newMeResponse(profile auth.Profile) meResponse {
 	return meResponse{
+		School:        profile.School,
 		ID:            profile.User.ID,
 		Username:      profile.User.Username,
 		Prefix:        profile.User.Prefix,

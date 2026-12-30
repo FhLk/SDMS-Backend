@@ -33,13 +33,14 @@ func TestSessionJWT(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	s.now = func() time.Time { return now }
 	userID, sessionID := uuid.New(), uuid.New()
-	raw, err := s.signSession(userID, sessionID, now, now.Add(time.Hour))
+	schoolID := uuid.New()
+	raw, err := s.signSession(userID, sessionID, schoolID, now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
 	identity, err := s.verifySession(raw)
 	wantHash := sha256.Sum256([]byte(raw))
-	if err != nil || identity.UserID != userID || identity.ID != sessionID || identity.TokenHash != hex.EncodeToString(wantHash[:]) {
+	if err != nil || identity.SchoolID != schoolID || identity.UserID != userID || identity.ID != sessionID || identity.TokenHash != hex.EncodeToString(wantHash[:]) {
 		t.Fatalf("JWT did not match the session: %v", err)
 	}
 	now = now.Add(time.Hour)
@@ -70,6 +71,11 @@ func TestInvalidJWTRejectedBeforeDatabaseLookup(t *testing.T) {
 	}
 	reject(t, "")
 	reject(t, "legacy-session-token")
+	legacy, err := jwt.NewWithClaims(jwt.SigningMethodHS256, valid).SignedString(s.signingKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reject(t, legacy)
 	for name, change := range map[string]func(*jwt.RegisteredClaims){
 		"wrong issuer":      func(c *jwt.RegisteredClaims) { c.Issuer = "other" },
 		"wrong audience":    func(c *jwt.RegisteredClaims) { c.Audience = jwt.ClaimStrings{"other"} },
@@ -82,7 +88,7 @@ func TestInvalidJWTRejectedBeforeDatabaseLookup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			claims := valid
 			change(&claims)
-			raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.signingKey)
+			raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, sessionClaims{RegisteredClaims: claims, SchoolID: uuid.New()}).SignedString(s.signingKey)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +102,7 @@ func TestInvalidJWTRejectedBeforeDatabaseLookup(t *testing.T) {
 		{jwt.SigningMethodHS384, s.signingKey},
 		{jwt.SigningMethodHS256, []byte(strings.Repeat("x", 32))},
 	} {
-		raw, err := jwt.NewWithClaims(tc.method, valid).SignedString(tc.key)
+		raw, err := jwt.NewWithClaims(tc.method, sessionClaims{RegisteredClaims: valid, SchoolID: uuid.New()}).SignedString(tc.key)
 		if err != nil {
 			t.Fatal(err)
 		}

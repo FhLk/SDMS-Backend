@@ -2,12 +2,17 @@
 package testutil
 
 import (
+	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/FhLk/SDMS-Backend/internal/migration"
+	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -23,6 +28,9 @@ func PostgreSQL(t *testing.T) *gorm.DB {
 	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run PostgreSQL integration tests")
+	}
+	if dsn != config.LocalTestDSN {
+		t.Fatal("integration tests require isolated local database")
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
@@ -45,8 +53,45 @@ func PostgreSQL(t *testing.T) *gorm.DB {
 			t.Errorf("clean test schema: %v", err)
 		}
 	})
+	if err := db.AutoMigrate(&model.School{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.School{ID: MainID, Code: "main", Name: "Main"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := migration.Up(db, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Populate ownership on legacy fixtures only. Application code has no default.
+	if err := db.Callback().Create().Before("gorm:before_create").Register("fixtures:main", func(q *gorm.DB) {
+		st := q.Statement
+		if st.Schema == nil || tenant.ID(st.Context) != uuid.Nil {
+			return
+		}
+		field := st.Schema.LookUpField("SchoolID")
+		if field == nil {
+			return
+		}
+		set := func(v reflect.Value) {
+			if _, zero := field.ValueOf(st.Context, v); zero {
+				q.AddError(field.Set(st.Context, v, MainID))
+			}
+		}
+		v := st.ReflectValue
+		switch v.Kind() {
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				set(v.Index(i))
+			}
+		case reflect.Struct:
+			set(v)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return db
 }
+
+var MainID = uuid.MustParse("0199d16f-4f09-7c20-8cc7-e8c3363ea1b0")
+
+func MainContext() context.Context { return tenant.WithSchool(context.Background(), MainID) }

@@ -37,7 +37,7 @@ func TestSharedAvatarResponsesWithPostgreSQL(t *testing.T) {
 	if err := png.Encode(&photo, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
 	}
-	key, err := store.Put(t.Context(), store.RootID(), "private-key.png", "image/png", int64(photo.Len()), bytes.NewReader(photo.Bytes()))
+	key, err := store.Put(testutil.MainContext(), store.RootID(), "private-key.png", "image/png", int64(photo.Len()), bytes.NewReader(photo.Bytes()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +66,9 @@ func TestSharedAvatarResponsesWithPostgreSQL(t *testing.T) {
 		Auth: fakeAuthService{currentUser: func(_ context.Context, token string) (auth.Profile, error) {
 			switch token {
 			case "viewer":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: viewerID}}}, nil
+				return auth.Profile{User: model.User{SchoolID: testutil.MainID, IDModel: model.IDModel{ID: viewerID}}}, nil
 			case "admin":
-				return auth.Profile{User: model.User{IDModel: model.IDModel{ID: adminID}, IsAdmin: true}}, nil
+				return auth.Profile{User: model.User{SchoolID: testutil.MainID, IDModel: model.IDModel{ID: adminID}, IsAdmin: true}}, nil
 			default:
 				return auth.Profile{}, auth.ErrUnauthenticated
 			}
@@ -216,7 +216,7 @@ func TestAvatarLifecycleWithPostgreSQL(t *testing.T) {
 		if err := db.Create(&user).Error; err != nil {
 			t.Fatal(err)
 		}
-		result, err := accounts.Login(t.Context(), auth.LoginInput{Username: username, Password: "password"})
+		result, err := accounts.Login(testutil.MainContext(), auth.LoginInput{Username: username, Password: "password"})
 		if err != nil {
 			t.Fatal(err)
 		}

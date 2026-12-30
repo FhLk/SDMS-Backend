@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"time"
 )
 
 var ErrDraftConflict = errors.New("draft was changed; reload before saving")
@@ -34,7 +36,7 @@ func (s *Service) GetDraft(ctx context.Context, topicID, userID uuid.UUID) (*Dra
 		return nil, err
 	}
 	var result *Draft
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := loadSubmissionTopic(tx, topicID, true); err != nil {
 			return err
 		}
@@ -42,7 +44,7 @@ func (s *Service) GetDraft(ctx context.Context, topicID, userID uuid.UUID) (*Dra
 			return err
 		}
 		var value model.SubmissionDraft
-		if err := tx.Where("topic_uuid=? AND user_uuid=?", topicID, userID).Take(&value).Error; err != nil {
+		if err := tenant.TopicChild(tx).Where("topic_uuid=? AND user_uuid=?", topicID, userID).Take(&value).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
 			}
@@ -64,7 +66,7 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 		return nil, &ValidationError{Fields: []FieldViolation{{Field: "values", Message: "values is required and revision must be non-negative"}}}
 	}
 	var result *Draft
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		topic, err := loadSubmissionTopic(tx, input.TopicID, true)
 		if err != nil {
 			return err
@@ -76,7 +78,7 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 			return err
 		}
 		var current model.SubmissionDraft
-		err = tx.Where("topic_uuid=? AND user_uuid=?", input.TopicID, input.UserID).Take(&current).Error
+		err = tenant.TopicChild(tx).Where("topic_uuid=? AND user_uuid=?", input.TopicID, input.UserID).Take(&current).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
@@ -106,7 +108,7 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 		}
 		if current.ID == uuid.Nil {
 			var assignment model.TopicAssignee
-			if err := tx.Where("topic_uuid=? AND user_uuid=?", input.TopicID, input.UserID).Take(&assignment).Error; err != nil {
+			if err := tenant.TopicChild(tx).Where("topic_uuid=? AND user_uuid=?", input.TopicID, input.UserID).Take(&assignment).Error; err != nil {
 				return err
 			}
 			current = model.SubmissionDraft{AssignmentID: assignment.ID, TopicID: input.TopicID, UserID: input.UserID, Values: datatypes.JSON(encoded), Revision: 1, UpdatedAt: s.currentTime().UTC()}
@@ -117,16 +119,16 @@ func (s *Service) SaveDraft(ctx context.Context, input DraftInput) (*Draft, erro
 			current.Values = datatypes.JSON(encoded)
 			current.Revision++
 			current.UpdatedAt = s.currentTime().UTC()
-			if err := tx.Model(&current).Select("values", "revision", "updated_at").Updates(&current).Error; err != nil {
+			if err := tenant.TopicChild(tx).Model(&current).Select("values", "revision", "updated_at").Updates(&current).Error; err != nil {
 				return err
 			}
 		}
-		if err := tx.Where("draft_uuid=?", current.ID).Delete(&model.DraftFile{}).Error; err != nil {
+		if err := tenant.DraftFile(tx).Where("draft_uuid=?", current.ID).Delete(&model.DraftFile{}).Error; err != nil {
 			return err
 		}
 		for _, ref := range refs {
 			var file model.File
-			if err := tx.Select("uuid", "status").Where("uuid=?", ref.ID).Take(&file).Error; err != nil {
+			if err := tenant.TopicChild(tx).Select("uuid", "status").Where("uuid=?", ref.ID).Take(&file).Error; err != nil {
 				return err
 			}
 			if file.Status == model.FileStaged {
@@ -148,13 +150,13 @@ func (s *Service) DeleteDraft(ctx context.Context, topicID, userID uuid.UUID) er
 	if err := validateIdentity(topicID, userID); err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return tenant.DB(s.db, ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := loadSubmissionTopic(tx, topicID, true); err != nil {
 			return err
 		}
 		if err := ensureAssigned(tx, topicID, userID, true); err != nil {
 			return err
 		}
-		return tx.Where("topic_uuid=? AND user_uuid=?", topicID, userID).Delete(&model.SubmissionDraft{}).Error
+		return tenant.TopicChild(tx).Where("topic_uuid=? AND user_uuid=?", topicID, userID).Delete(&model.SubmissionDraft{}).Error
 	})
 }

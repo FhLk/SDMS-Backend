@@ -4,27 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/FhLk/SDMS-Backend/internal/topic"
 	"github.com/google/uuid"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -48,7 +40,7 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 
 	topicService := topic.NewService(tx)
 	assigneeIDs := []uuid.UUID{users[0].ID, users[1].ID}
-	createdTopic, err := topicService.Create(context.Background(), topic.CreateInput{
+	createdTopic, err := topicService.Create(testutil.MainContext(), topic.CreateInput{
 		DivisionID:  division.ID,
 		CreatedByID: users[0].ID,
 		Title:       "แบบส่ง BE-12 " + suffix,
@@ -79,19 +71,19 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	firstNow := time.Date(2026, time.October, 13, 3, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return firstNow }
 
-	pending, err := service.ListPending(context.Background(), users[1].ID)
+	pending, err := service.ListPending(testutil.MainContext(), users[1].ID)
 	if err != nil {
 		t.Fatalf("ListPending() error = %v", err)
 	}
 	if len(pending) != 1 || pending[0].Topic.ID != createdTopic.ID || pending[0].Status != StatusOverdue {
 		t.Fatalf("pending = %+v", pending)
 	}
-	before, err := service.GetMine(context.Background(), createdTopic.ID, users[1].ID)
+	before, err := service.GetMine(testutil.MainContext(), createdTopic.ID, users[1].ID)
 	if err != nil || before.Submission != nil {
 		t.Fatalf("GetMine(before) = %+v, %v", before, err)
 	}
 
-	_, err = service.Upsert(context.Background(), UpsertInput{
+	_, err = service.Upsert(testutil.MainContext(), UpsertInput{
 		TopicID: createdTopic.ID,
 		UserID:  users[1].ID,
 		Values:  map[string]json.RawMessage{},
@@ -102,7 +94,7 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	firstValues := validIntegrationValues(createdTopic.Fields, files[0].ID, "กิจกรรมแรก", "หมายเหตุเดิม")
-	created, err := service.Upsert(context.Background(), UpsertInput{
+	created, err := service.Upsert(testutil.MainContext(), UpsertInput{
 		TopicID: createdTopic.ID,
 		UserID:  users[1].ID,
 		Values:  firstValues,
@@ -117,7 +109,7 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	firstSubmittedAt := created.Submission.SubmittedAt
 	assertFileState(t, tx, files[0].ID, model.FileAttached, &firstSubmissionID)
 
-	pending, err = service.ListPending(context.Background(), users[1].ID)
+	pending, err = service.ListPending(testutil.MainContext(), users[1].ID)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("ListPending(after submit) = %+v, %v", pending, err)
 	}
@@ -132,7 +124,7 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 	secondNow := firstNow.Add(2 * time.Hour)
 	service.now = func() time.Time { return secondNow }
 	secondValues := validIntegrationValues(createdTopic.Fields[:4], files[1].ID, "กิจกรรมแก้ไข", "")
-	updated, err := service.Upsert(context.Background(), UpsertInput{
+	updated, err := service.Upsert(testutil.MainContext(), UpsertInput{
 		TopicID: createdTopic.ID,
 		UserID:  users[1].ID,
 		Values:  secondValues,
@@ -160,13 +152,13 @@ func TestSubmissionServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("expected unprocessed deletion inside the transaction: %+v, %v", job, err)
 	}
 
-	if _, err := service.GetMine(context.Background(), createdTopic.ID, users[2].ID); !errors.Is(err, ErrNotAssignee) {
+	if _, err := service.GetMine(testutil.MainContext(), createdTopic.ID, users[2].ID); !errors.Is(err, ErrNotAssignee) {
 		t.Fatalf("GetMine(outsider) error = %v, want ErrNotAssignee", err)
 	}
-	if _, err := topicService.SetOpen(context.Background(), createdTopic.ID, false); err != nil {
+	if _, err := topicService.SetOpen(testutil.MainContext(), createdTopic.ID, false); err != nil {
 		t.Fatalf("close topic: %v", err)
 	}
-	if _, err := service.Upsert(context.Background(), UpsertInput{TopicID: createdTopic.ID, UserID: users[1].ID, Values: secondValues}); !errors.Is(err, ErrTopicClosed) {
+	if _, err := service.Upsert(testutil.MainContext(), UpsertInput{TopicID: createdTopic.ID, UserID: users[1].ID, Values: secondValues}); !errors.Is(err, ErrTopicClosed) {
 		t.Fatalf("Upsert(closed) error = %v, want ErrTopicClosed", err)
 	}
 }

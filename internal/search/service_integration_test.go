@@ -1,29 +1,20 @@
 package search
 
 import (
-	"context"
-	"os"
 	"sort"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/auth"
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestSearchServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -110,7 +101,7 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	adminOnlyProfile := auth.Profile{User: model.User{IDModel: model.IDModel{ID: viewer.ID}, IsAdmin: true}}
 	unrelatedProfile := auth.Profile{User: unrelated}
 
-	regular, err := service.Search(context.Background(), Input{
+	regular, err := service.Search(testutil.MainContext(), Input{
 		Profile: regularProfile, Query: marker, Page: 1, PageSize: 2,
 	})
 	if err != nil {
@@ -125,7 +116,7 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	if regular.Items[0].SubmissionID != publicTwoSubmission.ID || regular.Items[1].SubmissionID != secretOwnSubmission.ID {
 		t.Fatalf("regular page 1 order = %v", searchItemIDs(regular.Items))
 	}
-	regularSecondPage, err := service.Search(context.Background(), Input{
+	regularSecondPage, err := service.Search(testutil.MainContext(), Input{
 		Profile: regularProfile, Query: marker, Page: 2, PageSize: 2,
 	})
 	if err != nil {
@@ -182,7 +173,7 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	})
 	assertSearchOne(t, service, Input{Profile: regularProfile, Query: marker, By: &viewer.ID}, secretOwnSubmission.ID)
 
-	secretTitleForRegular, err := service.Search(context.Background(), Input{
+	secretTitleForRegular, err := service.Search(testutil.MainContext(), Input{
 		Profile: regularProfile, Query: secret.Title, By: &submitter.ID,
 	})
 	if err != nil {
@@ -191,7 +182,7 @@ func TestSearchServiceWithPostgreSQL(t *testing.T) {
 	if secretTitleForRegular.Total != 0 || secretTitleForRegular.TopicTotal != 0 || len(secretTitleForRegular.Topics) != 0 {
 		t.Fatalf("secret submitter filter leaked results: %+v", secretTitleForRegular)
 	}
-	secretTitleForOwner, err := service.Search(context.Background(), Input{
+	secretTitleForOwner, err := service.Search(testutil.MainContext(), Input{
 		Profile: creatorProfile, Query: secret.Title, By: &submitter.ID,
 	})
 	if err != nil {
@@ -298,7 +289,7 @@ func createSearchFile(
 
 func assertSearchOne(t *testing.T, service *Service, input Input, want uuid.UUID) {
 	t.Helper()
-	result, err := service.Search(context.Background(), input)
+	result, err := service.Search(testutil.MainContext(), input)
 	if err != nil {
 		t.Fatalf("Search(%+v) error = %v", input, err)
 	}
@@ -309,7 +300,7 @@ func assertSearchOne(t *testing.T, service *Service, input Input, want uuid.UUID
 
 func assertSearchEmpty(t *testing.T, service *Service, input Input) {
 	t.Helper()
-	result, err := service.Search(context.Background(), input)
+	result, err := service.Search(testutil.MainContext(), input)
 	if err != nil {
 		t.Fatalf("Search(%+v) error = %v", input, err)
 	}
@@ -326,7 +317,7 @@ func assertSearchVisible(t *testing.T, service *Service, profile auth.Profile, q
 func assertSearchVisibleWithInput(t *testing.T, service *Service, input Input, want []uuid.UUID) {
 	t.Helper()
 	input.PageSize = MaxPageSize
-	result, err := service.Search(context.Background(), input)
+	result, err := service.Search(testutil.MainContext(), input)
 	if err != nil {
 		t.Fatalf("Search(%+v) error = %v", input, err)
 	}

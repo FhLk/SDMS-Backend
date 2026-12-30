@@ -9,6 +9,8 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/admin"
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/FhLk/SDMS-Backend/internal/database"
+	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/tenant"
 )
 
 func main() {
@@ -21,6 +23,7 @@ func main() {
 	prefix := flag.String("prefix", os.Getenv("INITIAL_ADMIN_PREFIX"), "admin name prefix")
 	firstName := flag.String("first-name", os.Getenv("INITIAL_ADMIN_FIRST_NAME"), "admin first name")
 	lastName := flag.String("last-name", os.Getenv("INITIAL_ADMIN_LAST_NAME"), "admin last name")
+	code := flag.String("school", "main", "school code")
 	flag.Parse()
 
 	cfg, err := config.Load()
@@ -43,7 +46,11 @@ func main() {
 		}
 	}()
 
-	created, err := admin.Create(context.Background(), db, admin.CreateInput{
+	var s model.School
+	if err := db.Where("code=?", *code).Take(&s).Error; err != nil {
+		log.Fatal(err)
+	}
+	created, err := admin.Create(tenant.WithSchool(context.Background(), s.ID), db, admin.CreateInput{
 		Username:  *username,
 		Password:  *password,
 		Prefix:    *prefix,

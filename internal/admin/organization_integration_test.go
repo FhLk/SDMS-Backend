@@ -1,28 +1,18 @@
 package admin
 
 import (
-	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/model"
+	"github.com/FhLk/SDMS-Backend/internal/testutil"
 	"github.com/google/uuid"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("SDMS_INTEGRATION_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SDMS_INTEGRATION_DATABASE_URL to run the PostgreSQL integration test")
-	}
-
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
+	db := testutil.PostgreSQL(t)
 	// ทุกการเปลี่ยนหัวหน้าและปีอยู่ใน transaction ทดสอบที่ rollback ตอนจบ
 	// จึงตรวจ behavior กับ PostgreSQL จริงได้โดยไม่เปลี่ยนข้อมูลของผู้พัฒนา.
 	tx := db.Begin()
@@ -52,7 +42,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	service := NewOrganizationService(tx)
-	updated, err := service.SetDivisionHead(context.Background(), divisions[0].Code, users[0].ID)
+	updated, err := service.SetDivisionHead(testutil.MainContext(), divisions[0].Code, users[0].ID)
 	if err != nil {
 		t.Fatalf("SetDivisionHead(first) error = %v", err)
 	}
@@ -61,7 +51,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	// ตั้งคนใหม่ในฝ่ายเดิมต้องแทนที่คนเดิม ไม่เหลือหัวหน้าสองคน.
-	updated, err = service.SetDivisionHead(context.Background(), divisions[0].Code, users[1].ID)
+	updated, err = service.SetDivisionHead(testutil.MainContext(), divisions[0].Code, users[1].ID)
 	if err != nil {
 		t.Fatalf("SetDivisionHead(replace) error = %v", err)
 	}
@@ -71,7 +61,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	assertDivisionHeadCount(t, tx, users[0].ID, 0)
 	assertDivisionHeadCount(t, tx, users[1].ID, 1)
 
-	listedDivisions, err := service.ListDivisions(context.Background())
+	listedDivisions, err := service.ListDivisions(testutil.MainContext())
 	if err != nil {
 		t.Fatalf("ListDivisions() error = %v", err)
 	}
@@ -86,22 +76,22 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 		t.Fatalf("ListDivisions() did not preload the updated head: %+v", listedDivisions)
 	}
 
-	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[1].ID)
+	_, err = service.SetDivisionHead(testutil.MainContext(), divisions[1].Code, users[1].ID)
 	if !errors.Is(err, ErrUserAlreadyDivisionHead) {
 		t.Fatalf("assign same user to another division error = %v, want ErrUserAlreadyDivisionHead", err)
 	}
-	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[2].ID)
+	_, err = service.SetDivisionHead(testutil.MainContext(), divisions[1].Code, users[2].ID)
 	if !errors.Is(err, ErrExecutiveCannotHead) {
 		t.Fatalf("assign executive error = %v, want ErrExecutiveCannotHead", err)
 	}
-	_, err = service.SetDivisionHead(context.Background(), divisions[1].Code, users[3].ID)
+	_, err = service.SetDivisionHead(testutil.MainContext(), divisions[1].Code, users[3].ID)
 	if !errors.Is(err, ErrInactiveUserCannotHead) {
 		t.Fatalf("assign inactive user error = %v, want ErrInactiveUserCannotHead", err)
 	}
 
 	newYear := availableIntegrationYear(t, tx)
 	semesterOne := int16(1)
-	createdYear, err := service.CreateAcademicYear(context.Background(), CreateAcademicYearInput{
+	createdYear, err := service.CreateAcademicYear(testutil.MainContext(), CreateAcademicYearInput{
 		Year:            newYear,
 		CurrentSemester: &semesterOne,
 	})
@@ -111,7 +101,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	if createdYear.IsCurrent || createdYear.CurrentSemester != 1 || createdYear.TopicCount != 0 {
 		t.Fatalf("created year = %+v, want non-current first semester with no topics", createdYear)
 	}
-	_, err = service.CreateAcademicYear(context.Background(), CreateAcademicYearInput{Year: newYear})
+	_, err = service.CreateAcademicYear(testutil.MainContext(), CreateAcademicYearInput{Year: newYear})
 	if !errors.Is(err, ErrAcademicYearExists) {
 		t.Fatalf("duplicate year error = %v, want ErrAcademicYearExists", err)
 	}
@@ -130,7 +120,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	semesterTwo := int16(2)
-	currentYear, err := service.SetCurrentAcademicYear(context.Background(), SetCurrentAcademicYearInput{
+	currentYear, err := service.SetCurrentAcademicYear(testutil.MainContext(), SetCurrentAcademicYearInput{
 		Year:            newYear,
 		CurrentSemester: &semesterTwo,
 	})
@@ -142,7 +132,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 	assertCurrentAcademicYearCount(t, tx, 1)
 
-	years, err := service.ListAcademicYears(context.Background())
+	years, err := service.ListAcademicYears(testutil.MainContext())
 	if err != nil {
 		t.Fatalf("ListAcademicYears() error = %v", err)
 	}
@@ -158,7 +148,7 @@ func TestOrganizationServiceWithPostgreSQL(t *testing.T) {
 	}
 
 	missingYear := availableIntegrationYear(t, tx)
-	_, err = service.SetCurrentAcademicYear(context.Background(), SetCurrentAcademicYearInput{Year: missingYear})
+	_, err = service.SetCurrentAcademicYear(testutil.MainContext(), SetCurrentAcademicYearInput{Year: missingYear})
 	if !errors.Is(err, ErrAcademicYearNotFound) {
 		t.Fatalf("set missing current year error = %v, want ErrAcademicYearNotFound", err)
 	}
