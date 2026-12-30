@@ -14,8 +14,22 @@ const hooks = registerHooks({
 		return nextResolve(specifier, context);
 	},
 });
-const { default: worker } = await import("./index.js");
+const { default: worker, SDMSContainer } = await import("./index.js");
 hooks.deregister();
+
+test("only the Cloudflare client address reaches the container's trusted IP header", async () => {
+	const gateway = Object.create(SDMSContainer.prototype);
+	gateway.startAndWaitForPort = async () => {};
+	gateway.ctx = { container: { getTcpPort: () => ({ fetch: (request) => request }) } };
+	for (const address of [null, "192.0.2.17", "2001:db8::17"]) {
+		const headers = new Headers({ "X-SDMS-Client-IP": "192.0.2.1", "X-Forwarded-For": "192.0.2.1" });
+		if (address) headers.set("CF-Connecting-IP", address);
+		const req = new Request("https://sdms.test/api/auth/login", { method: "POST", headers, body: "test" });
+		const forwarded = await gateway.fetch(req);
+		assert.equal(forwarded.headers.get("X-SDMS-Client-IP"), address);
+		assert.equal(await forwarded.text(), "test");
+	}
+});
 
 for (const [method, path] of [
 	["GET", "/api/health"],

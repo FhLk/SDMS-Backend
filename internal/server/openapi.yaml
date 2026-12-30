@@ -65,6 +65,11 @@ paths:
       tags: [Authentication]
       summary: Sign in and set the JWT session cookie
       operationId: login
+      description: |
+        Five credential failures for the same normalized username within 15 minutes
+        start a 15-minute cooldown. Successful login clears earlier failures.
+        Each API process also allows 30 failed login requests per IP per minute.
+        Simultaneous checks of the same username may require a brief retry.
       security: []
       requestBody:
         required: true
@@ -75,6 +80,18 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/SuccessNoData'
+        '429':
+          description: Login temporarily limited. Wait before trying again.
+          headers:
+            Retry-After:
+              description: Seconds until the next attempt.
+              schema: {type: integer, minimum: 1}
+            X-RateLimit-Scope:
+              schema: {type: string, enum: [username, ip]}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+              example: {status: 429, message: Too many login attempts}
         default:
           $ref: '#/components/responses/Error'
 

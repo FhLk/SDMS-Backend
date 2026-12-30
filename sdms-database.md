@@ -9,7 +9,7 @@ ER diagram พจนานุกรมข้อมูล และ GORM models �
 | ใช้กับ issue | BE-02 สร้างตาราง + ข้อมูลเริ่มต้น |
 | ต้นแบบอ้างอิง | [SDMS Web App](https://claude.ai/artifact/6j9Vof6oUJjZNQWMWueyp2) |
 
-**14** ตาราง · **7** ชนิดช่องในฟอร์ม
+**15** ตาราง · **7** ชนิดช่องในฟอร์ม
 
 > initializer สร้าง schema จาก GORM models บนฐานข้อมูลว่างและรันซ้ำได้โดยไม่สร้างข้อมูลตั้งต้นซ้ำ
 
@@ -194,6 +194,10 @@ erDiagram
 
 - บทบาท "หัวหน้าฝ่าย" ไม่ได้เก็บที่นี่ ดูจาก divisions.head_user_uuid
 - ผู้ใช้เปลี่ยนรหัสผ่านเองไม่ได้ แอดมินเป็นคนตั้งให้
+
+#### `login_limits`
+
+ตารางภายในสำหรับจำกัดการล็อกอิน ใช้ `username_hash` (varchar(64), PK) เก็บ SHA-256 ของ `login:` ต่อด้วยชื่อผู้ใช้ที่ปรับรูปแบบแล้ว ไม่มี FK เพื่อใช้กติกาเดียวกันแม้ไม่มีบัญชี `failures` (jsonb) เก็บเวลาที่กรอกผิดล่าสุดสูงสุด 5 ครั้ง `expires_at` (timestamptz มี index) กำหนดเวลาหมดอายุ การเข้าสู่ระบบสำเร็จลบแถวทันที การกวาดแถวหมดอายุทำตอนเริ่ม API และทุก 15 นาที การหมดอายุมีผลทันทีโดยไม่ต้องรอรอบกวาด
 
 #### `sessions`
 
@@ -734,7 +738,7 @@ func Migrate(db *gorm.DB) error {
 
 | Issue | ปรับ |
 | --- | --- |
-| BE-02 | รายการตารางเพิ่ม `topic_assignees`, `sessions`, `audit_logs`, `submission_drafts`, `draft_files`, `notifications`, `storage_deletions` และเลิกใช้ `user_divisions` (รวม 14 ตาราง) |
+| BE-02 | รายการตารางเพิ่ม `topic_assignees`, `sessions`, `login_limits`, `audit_logs`, `submission_drafts`, `draft_files`, `notifications`, `storage_deletions` และเลิกใช้ `user_divisions` (รวม 15 ตาราง) |
 | BE-05 | ปิดใช้งานหรือตั้งรหัสใหม่ → ลบแถวใน `sessions` ของคนนั้น · แนะนำให้ลบออกจาก `topic_assignees` ของหัวข้อที่ยังเปิดและยังไม่ส่ง |
 | BE-08 | สร้างหัวข้อ + ช่อง + `topic_assignees` ใน transaction เดียว |
 | BE-10, BE-13, BE-15 | y และแถวในตารางคำตอบนับจาก snapshot ใน `topic_assignees` |

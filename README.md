@@ -59,7 +59,7 @@ Issue ฝั่ง BE (Go Fiber + PostgreSQL) 17 ข้อ สำหรับร
 
 ### BE-02 · สร้างตารางฐานข้อมูล + ข้อมูลเริ่มต้น
 
-ระบบใช้ 14 ตาราง ได้แก่ accounts, divisions, academic_years, topics, topic_fields, topic_assignees, submissions, files, sessions, audit_logs, submission_drafts, draft_files, notifications และ storage_deletions
+ระบบใช้ 15 ตาราง ได้แก่ accounts, divisions, academic_years, topics, topic_fields, topic_assignees, submissions, files, sessions, login_limits, audit_logs, submission_drafts, draft_files, notifications และ storage_deletions
 
 ต้องทำก่อน: BE-01
 
@@ -90,7 +90,7 @@ go run ./cmd/migrate -runtime-role sdms_app
 go run ./cmd/migrate -permissions-only -runtime-role sdms_app
 ```
 
-คำสั่งนี้ให้ USAGE ของ schema และ CRUD เฉพาะ 13 ตารางที่ API ใช้ ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT ไม่แก้ schema หรือข้อมูล และไม่ให้สิทธิ์กับ PUBLIC, Supabase `anon`/`authenticated` หรือตารางอื่นใน schema ควรรันหลัง migration ทุกครั้งที่เพิ่มตารางเพื่อให้ role ที่ API ใช้จริงเข้าถึงตารางใหม่ได้
+คำสั่งนี้ให้ USAGE ของ schema และ CRUD เฉพาะ 14 ตารางที่ API ใช้ ส่วน `audit_logs` ให้เฉพาะ SELECT/INSERT ไม่แก้ schema หรือข้อมูล และไม่ให้สิทธิ์กับ PUBLIC, Supabase `anon`/`authenticated` หรือตารางอื่นใน schema ควรรันหลัง migration ทุกครั้งที่เพิ่มตารางเพื่อให้ role ที่ API ใช้จริงเข้าถึงตารางใหม่ได้
 
 เครื่องมือ [scripts/audit-api.mjs](scripts/audit-api.mjs) ตรวจ operation/บทบาทจาก OpenAPI ด้วย HTTP จริง และ [cmd/audit-fixtures](cmd/audit-fixtures/main.go) เตรียม/ล้าง fixtures ที่มี run ID โดยไม่เก็บรหัสผ่านในรายงาน ดูผลตรวจ production และฐานข้อมูลแยกที่ [รายงานตรวจ API](reports/api-audit-2026-12-10.md)
 
@@ -110,7 +110,17 @@ API ต้องมี `JWT_SECRET` อย่างน้อย 32 ไบต์ 
 
 เมื่อเข้าสู่ระบบ API จะส่ง JWT ที่ลงลายเซ็น HS256 ผ่านคุกกี้ `sdms_session` แบบ `HttpOnly` และ `SameSite=Lax` อายุเริ่มต้น 24 ชั่วโมง ปรับด้วย `SESSION_TTL` เป็นจำนวนเต็มวินาทีขึ้นไป เช่น `12h` ทุกคำขอที่ต้องเข้าสู่ระบบจะตรวจ JWT กับแถวใน `sessions` และอ่านสิทธิ์ปัจจุบันจากฐานข้อมูล การออกจากระบบจึงเพิกถอน JWT ได้ทันที
 
-ใช้ตารางเดิมได้โดยไม่ต้อง migrate เมื่อเปลี่ยนจากคุกกี้รุ่นเดิมหรือเปลี่ยน `JWT_SECRET` ผู้ใช้ต้องเข้าสู่ระบบใหม่
+**ก่อน deploy รุ่นที่จำกัดการเข้าสู่ระบบ** ให้ตรวจว่า `MIGRATION_DATABASE_URL` ชี้ไปยังฐานเป้าหมาย แล้วเพิ่มตาราง `login_limits` ในฐานเดิมด้วยคำสั่งด้านล่าง หากไม่มีตารางหรือสิทธิ์ที่ต้องใช้ API จะไม่อนุญาตให้ล็อกอิน ฐานใหม่ที่รัน migration เต็มแล้วมีตารางนี้อยู่แล้ว
+
+```powershell
+go run ./cmd/migrate -login-limits-only -runtime-role sdms_app
+```
+
+ใช้ชื่อ role ที่ API ใช้งานจริง หากใช้เจ้าของตารางในเครื่องให้ละ `-runtime-role` ได้ การเปลี่ยน `JWT_SECRET` ทำให้ผู้ใช้ต้องเข้าสู่ระบบใหม่
+
+เมื่อกรอกผิด 5 ครั้งใน 15 นาที ให้พักชื่อนั้น 15 นาที ระบบนับรวมทุก IP และทุก instance ผ่าน PostgreSQL ส่วน IP แต่ละรายการจำกัดคำขอที่ไม่สำเร็จ 30 ครั้งต่อนาทีต่อ process เฉพาะเส้นทางล็อกอิน ดูรายละเอียดใน [เอกสาร API](api.md#post-authlogin)
+
+Worker ตั้ง `TRUST_WORKER_IP=true` เฉพาะใน Container ที่รับคำขอจาก Worker โดยเขียนทับ `X-SDMS-Client-IP` ด้วย IP จาก Cloudflare เสมอ หากเปิด Go API โดยตรง ให้คงค่าเริ่มต้น `false` เพื่อใช้ IP ของการเชื่อมต่อ
 
 ต้องทำก่อน: BE-02
 

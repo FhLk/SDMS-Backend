@@ -84,9 +84,10 @@ type DatabaseConfig struct {
 
 // AuthConfig controls server-side session lifetime and browser cookie security.
 type AuthConfig struct {
-	SessionTTL   time.Duration
-	CookieName   string
-	CookieSecure bool
+	SessionTTL    time.Duration
+	CookieName    string
+	CookieSecure  bool
+	TrustWorkerIP bool
 }
 
 // UploadConfig กำหนดปลายทางเก็บไฟล์และรอบเวลาที่ใช้กวาดไฟล์ staged หมดอายุ.
@@ -191,6 +192,10 @@ func load(databaseURLOverride string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	trustWorkerIP, err := boolFromEnv("TRUST_WORKER_IP", false)
+	if err != nil {
+		return Config{}, err
+	}
 
 	uploads, err := loadUploadConfig()
 	if err != nil {
@@ -214,9 +219,10 @@ func load(databaseURLOverride string) (Config, error) {
 			ConnMaxIdleTime:      connMaxIdleTime,
 		},
 		Auth: AuthConfig{
-			SessionTTL:   sessionTTL,
-			CookieName:   cookieName,
-			CookieSecure: cookieSecure,
+			SessionTTL:    sessionTTL,
+			CookieName:    cookieName,
+			CookieSecure:  cookieSecure,
+			TrustWorkerIP: trustWorkerIP,
 		},
 		Uploads: uploads,
 	}, nil

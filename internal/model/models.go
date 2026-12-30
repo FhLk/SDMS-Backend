@@ -190,6 +190,13 @@ type StorageDeletion struct {
 	CreatedAt   time.Time `gorm:"not null"`
 }
 
+// LoginLimit tracks a bounded history for a normalized name, even if no account exists.
+type LoginLimit struct {
+	UsernameHash string      `gorm:"size:64;primaryKey"`
+	Failures     []time.Time `gorm:"type:jsonb;serializer:json;not null"`
+	ExpiresAt    time.Time   `gorm:"not null;index"`
+}
+
 // Session การเข้าสู่ระบบ 1 ครั้ง — cookie เก็บ token, ตารางเก็บแค่ hash
 type Session struct {
 	IDModel

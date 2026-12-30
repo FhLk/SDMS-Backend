@@ -65,7 +65,7 @@ func Up(db *gorm.DB, now time.Time) error {
 		if err := tx.AutoMigrate(SchemaModels()...); err != nil {
 			return fmt.Errorf("create database schema: %w", err)
 		}
-		if err := revokePublicAccess(tx, "storage_deletions"); err != nil {
+		if err := revokePublicAccess(tx, "storage_deletions", "login_limits"); err != nil {
 			return err
 		}
 		if err := TopicFieldTypes(tx); err != nil {
@@ -85,6 +85,16 @@ func Up(db *gorm.DB, now time.Time) error {
 		}
 
 		return nil
+	})
+}
+
+// LoginLimits adds only the private login counters to an existing installation.
+func LoginLimits(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.AutoMigrate(&model.LoginLimit{}); err != nil {
+			return err
+		}
+		return revokePublicAccess(tx, "login_limits")
 	})
 }
 
@@ -185,6 +195,7 @@ func SchemaModels() []any {
 		&model.File{},
 		&model.StorageDeletion{},
 		&model.Session{},
+		&model.LoginLimit{},
 		&model.AuditLog{},
 		&model.SubmissionDraft{},
 		&model.DraftFile{},

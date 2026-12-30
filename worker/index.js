@@ -31,6 +31,10 @@ export class SDMSContainer extends DurableObject {
 		url.host = "container";
 		const forwarded = new Request(url, request);
 		forwarded.headers.delete("host");
+		// Always replace caller-supplied values at the private container boundary.
+		forwarded.headers.delete("X-SDMS-Client-IP");
+		const clientIP = request.headers.get("CF-Connecting-IP");
+		if (clientIP) forwarded.headers.set("X-SDMS-Client-IP", clientIP);
 
 		return this.ctx.container.getTcpPort(API_PORT).fetch(forwarded);
 	}
@@ -56,6 +60,7 @@ export class SDMSContainer extends DurableObject {
 					SESSION_TTL: "24h",
 					SESSION_COOKIE_NAME: "sdms_session",
 					SESSION_COOKIE_SECURE: "true",
+					TRUST_WORKER_IP: "true",
 					FILE_STORAGE_DRIVER: "r2",
 					R2_ACCOUNT_ID: this.env.R2_ACCOUNT_ID,
 					R2_ACCESS_KEY_ID: this.env.R2_ACCESS_KEY_ID,

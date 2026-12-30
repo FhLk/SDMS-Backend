@@ -3,6 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/FhLk/SDMS-Backend/internal/apperror"
@@ -10,6 +13,7 @@ import (
 	"github.com/FhLk/SDMS-Backend/internal/config"
 	"github.com/FhLk/SDMS-Backend/internal/model"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/google/uuid"
 )
 
@@ -77,6 +81,36 @@ type meResponse struct {
 	HeadDivisions []divisionResponse `json:"head_divisions"`
 }
 
+func (h authHandler) loginIP(c fiber.Ctx) string {
+	if h.config.TrustWorkerIP {
+		ip, err := netip.ParseAddr(c.Get("X-SDMS-Client-IP"))
+		if err == nil && ip.Zone() == "" {
+			return ip.Unmap().String()
+		}
+	}
+	return c.IP()
+}
+
+// A school may share one public IP. Successful logins return their slot.
+func (h authHandler) loginIPLimiter() fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:                    30,
+		Expiration:             time.Minute,
+		KeyGenerator:           h.loginIP,
+		SkipSuccessfulRequests: true,
+		LimitReached: func(c fiber.Ctx) error {
+			// Fiber has already set Retry-After for the current IP window.
+			return loginThrottled(c, "ip")
+		},
+	})
+}
+
+func loginThrottled(c fiber.Ctx, scope string) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set("X-RateLimit-Scope", scope)
+	return ResponseError(c, fiber.StatusTooManyRequests, "Too many login attempts")
+}
+
 // login validates the request, delegates credential checks to the auth service,
 // and returns the signed session JWT only through a protected browser cookie.
 func (h authHandler) login(c fiber.Ctx) error {
@@ -86,20 +120,27 @@ func (h authHandler) login(c fiber.Ctx) error {
 
 	var request loginRequest
 	if err := c.Bind().Body(&request); err != nil {
-		return apperror.Wrap(fiber.StatusBadRequest, "INVALID_REQUEST", "Invalid request body", err)
+		return ResponseError(c, fiber.StatusBadRequest, "Invalid request body")
 	}
-	if request.Username == "" || request.Password == "" {
-		return apperror.New(fiber.StatusBadRequest, "VALIDATION_ERROR", "Username and password are required")
+	if strings.TrimSpace(request.Username) == "" || request.Password == "" {
+		return ResponseError(c, fiber.StatusBadRequest, "Username and password are required")
 	}
 
 	result, err := h.service.Login(c.Context(), auth.LoginInput{
 		Username:  request.Username,
 		Password:  request.Password,
-		IP:        c.IP(),
+		IP:        h.loginIP(c),
 		UserAgent: c.Get(fiber.HeaderUserAgent),
 	})
 	if err != nil {
-		return mapAuthError(err)
+		var limited *auth.LoginLimited
+		if errors.As(err, &limited) {
+			seconds := max(1, int((limited.RetryAfter+time.Second-1)/time.Second))
+			c.Set(fiber.HeaderRetryAfter, strconv.Itoa(seconds))
+			return loginThrottled(c, "username")
+		}
+		// Set the response status before the IP limiter accounts for this attempt.
+		return handleError(c, mapAuthError(err))
 	}
 
 	h.setSessionCookie(c, result.Token, result.ExpiresAt)

@@ -41,7 +41,7 @@ func New(dependencies ...Dependencies) *fiber.App {
 
 	auth := authHandler{service: deps.Auth, config: deps.AuthConfig}
 	authRoutes := api.Group("/auth")
-	authRoutes.Post("/login", auth.login)
+	authRoutes.Post("/login", auth.loginIPLimiter(), auth.login)
 	authRoutes.Post("/logout", auth.logout)
 	// /me เป็น protected route แรกที่ใช้ middleware กลาง โดย middleware จะ
 	// ตรวจ session และส่ง profile ต่อให้ handler ผ่าน request context.

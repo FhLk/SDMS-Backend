@@ -68,12 +68,10 @@ func New(db *gorm.DB, sessionTTL time.Duration, secret string) (*Service, error)
 	}, nil
 }
 
-// Login verifies bcrypt credentials and creates a new server-side session.
-func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {
-	username := strings.ToLower(strings.TrimSpace(input.Username))
-
+// authenticate runs within the login transaction for this normalized username.
+func (s *Service) authenticate(tx *gorm.DB, username string, input LoginInput) (LoginResult, error) {
 	var user model.User
-	query := s.db.WithContext(ctx).Where("username = ?", username).Limit(1).Find(&user)
+	query := tx.Where("username = ?", username).Limit(1).Find(&user)
 	if query.Error != nil {
 		return LoginResult{}, fmt.Errorf("find login user: %w", query.Error)
 	}
@@ -110,16 +108,14 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		UserAgent:  truncate(input.UserAgent, 300),
 		CreatedAt:  now,
 	}
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var current model.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", user.ID).Take(&current).Error; err != nil {
-			return err
-		}
-		if current.DeactivatedAt != nil || current.PasswordHash != user.PasswordHash {
-			return ErrInvalidCredentials
-		}
-		return tx.Create(&session).Error
-	}); err != nil {
+	var current model.User
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", user.ID).Take(&current).Error; err != nil {
+		return LoginResult{}, fmt.Errorf("recheck login user: %w", err)
+	}
+	if current.DeactivatedAt != nil || current.PasswordHash != user.PasswordHash {
+		return LoginResult{}, ErrInvalidCredentials
+	}
+	if err := tx.Create(&session).Error; err != nil {
 		return LoginResult{}, fmt.Errorf("create session: %w", err)
 	}
 

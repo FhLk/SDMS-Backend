@@ -99,6 +99,7 @@ func main() {
 	})
 	// เริ่มกวาดทันทีหนึ่งครั้ง แล้วทำซ้ำตาม interval โดย error รอบหนึ่งไม่หยุด HTTP server.
 	go runUploadCleanup(runtimeContext, uploadService, cfg.Uploads.CleanupInterval)
+	go runLoginLimitCleanup(runtimeContext, authService)
 	// Listen runs in a goroutine so the main goroutine can wait for either a
 	// server failure or an operating-system shutdown signal.
 	serverErrors := make(chan error, 1)
@@ -127,6 +128,21 @@ func main() {
 		// forever for a stuck connection.
 		if err := app.ShutdownWithTimeout(10 * time.Second); err != nil {
 			log.Printf("HTTP server shutdown failed: %v", err)
+		}
+	}
+}
+
+func runLoginLimitCleanup(ctx context.Context, service *auth.Service) {
+	ticker := time.NewTicker(15 * time.Minute)
+	defer ticker.Stop()
+	for {
+		if err := service.CleanupLoginLimits(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("cleanup expired login limits: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }
